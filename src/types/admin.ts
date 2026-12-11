@@ -10,8 +10,71 @@ export interface AdminUser {
   gender?: 'male' | 'female' | string;
   role: AdminRole;
   is_admin: boolean;
+  totp_enabled?: boolean;
   avatar_url?: string;
   token?: string;
+}
+
+export interface PaginationMeta {
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface TransactionMetricsData {
+  range: string;
+  summary: {
+    totalCount: number;
+    totalVolumeNgn: number;
+    successfulCount: number;
+    successfulVolumeNgn: number;
+    successRate: number;
+    pendingCount: number;
+    pendingVolumeNgn: number;
+    failedCount: number;
+    failedVolumeNgn: number;
+    failureRate: number;
+    creditCount: number;
+    creditVolumeNgn: number;
+    debitCount: number;
+    debitVolumeNgn: number;
+    totalFeesNgn: number;
+    totalVatNgn: number;
+    avgTransactionNgn: number;
+  };
+  byCategory: Array<{
+    category: string;
+    count: number;
+    successfulCount: number;
+    failedCount: number;
+    pendingCount: number;
+    volumeNgn: number;
+  }>;
+  byProvider: Array<{
+    provider: string;
+    count: number;
+    successfulCount: number;
+    failedCount: number;
+    successRate: number;
+    volumeNgn: number;
+  }>;
+  byDevice: Array<{
+    device: string;
+    count: number;
+    volumeNgn: number;
+  }>;
+  dailyTrend: Array<{
+    date: string;
+    totalCount: number;
+    successfulCount: number;
+    failedCount: number;
+    pendingCount: number;
+    volumeNgn: number;
+    inflowNgn: number;
+    outflowNgn: number;
+    feesNgn: number;
+  }>;
 }
 
 export type KycStatus = 'unverified' | 'pending' | 'under_review' | 'verified' | 'rejected';
@@ -69,6 +132,7 @@ export interface UserAccount {
   kyc_status: KycStatus;
   status?: string;
   is_blocked: boolean;
+  is_deleted?: boolean;
   blocked_reason?: string;
   blocked_at?: string;
   created_at: string;
@@ -82,6 +146,16 @@ export interface UserAccount {
 
 export type TransactionStatus = 'SUCCESS' | 'PENDING' | 'FAILED' | 'REVERSED';
 export type TransactionType = 'TRANSFER' | 'BILL_PAYMENT' | 'AIRTIME_CASH' | 'CARD_FUNDING' | 'WALLET_TOPUP';
+export type TransactionDevice = 'ios' | 'android' | 'web' | 'system' | 'unknown';
+
+export function formatTransactionDevice(device?: string | null): string {
+  const norm = String(device || '').trim().toLowerCase();
+  if (norm === 'ios') return 'iOS';
+  if (norm === 'android') return 'Android';
+  if (norm === 'web') return 'Web';
+  if (norm === 'system') return 'System';
+  return 'Unknown';
+}
 
 export function formatTransactionType(type: string): string {
   const map: Record<string, string> = {
@@ -123,6 +197,8 @@ export interface TransactionItem {
   created_at: string;
   payment_method?: string;
   channel?: string;
+  device?: TransactionDevice | string;
+  app_version?: string;
   direction?: 'CREDIT' | 'DEBIT';
   description?: string;
   settled_at?: string;
@@ -182,6 +258,22 @@ export interface AudienceStats {
   pendingKycUsers: number;
   blockedUsers: number;
   mobilePushDevices?: number;
+}
+
+export interface PushCampaignLogItem {
+  id: string;
+  title: string;
+  body: string;
+  deep_link?: string | null;
+  target_audience: string;
+  mobile_platform: string;
+  targeted_users: number;
+  targeted_devices: number;
+  sent_count: number;
+  failed_count: number;
+  status: string;
+  admin_email?: string | null;
+  created_at: string;
 }
 
 export interface SystemMetrics {

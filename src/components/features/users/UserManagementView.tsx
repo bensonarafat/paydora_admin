@@ -1,55 +1,105 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  Users, 
-  Search, 
-  ShieldAlert, 
-  ShieldCheck, 
-  Lock, 
-  Unlock, 
-  X 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Search,
+  Lock,
+  Unlock,
+  Trash2,
+  X,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
-import { UserAccount } from '@/types/admin';
+import { UserAccount, PaginationMeta } from '@/types/admin';
+import { adminApi } from '@/lib/api';
+import TablePagination from '@/components/common/TablePagination';
 
 interface UserManagementViewProps {
-  users: UserAccount[];
+  users?: UserAccount[];
   onToggleBlock: (userId: string, isBlocked: boolean, reason?: string) => Promise<void>;
-  isLoading: boolean;
+  onDeleteUser: (userId: string, reason?: string) => Promise<void>;
+  isLoading?: boolean;
   onSelectUser?: (user: UserAccount) => void;
 }
 
-export default function UserManagementView({ users, onToggleBlock, isLoading, onSelectUser }: UserManagementViewProps) {
+export default function UserManagementView({
+  onToggleBlock,
+  onDeleteUser,
+  onSelectUser,
+}: UserManagementViewProps) {
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'BLOCKED'>('ALL');
-  const [selectedUser, setSelectedUser] = useState<UserAccount | null>(null);
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [filter, setFilter] = useState<'ALL' | 'ACTIVE' | 'BLOCKED' | 'DELETED'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [pagination, setPagination] = useState<PaginationMeta>({
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
+  });
+  const [counts, setCounts] = useState({ all: 0, active: 0, blocked: 0, deleted: 0 });
+  const [loading, setLoading] = useState(true);
+
+  const [blockTarget, setBlockTarget] = useState<UserAccount | null>(null);
   const [blockReason, setBlockReason] = useState('Suspicious velocity or disputed transaction activity.');
+  const [deleteTarget, setDeleteTarget] = useState<UserAccount | null>(null);
+  const [deleteReason, setDeleteReason] = useState('Account removed by administrator.');
   const [isUpdating, setIsUpdating] = useState(false);
 
-  const filteredUsers = users.filter((u) => {
-    // Only regular customers, never administrative team accounts
-    if ((u as any).is_admin || (u.role && u.role !== 'user')) return false;
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
-    const matchesFilter =
-      filter === 'ALL' ||
-      (filter === 'ACTIVE' && !u.is_blocked) ||
-      (filter === 'BLOCKED' && u.is_blocked);
-    const q = search.toLowerCase();
-    const matchesSearch =
-      u.email.toLowerCase().includes(q) ||
-      u.first_name.toLowerCase().includes(q) ||
-      u.last_name.toLowerCase().includes(q) ||
-      u.phone.includes(q) ||
-      u.username.toLowerCase().includes(q);
-    return matchesFilter && matchesSearch;
-  });
+  const fetchUsers = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await adminApi.getUsersPaginated({
+        status: filter,
+        search: debouncedSearch,
+        page,
+        limit: pageSize,
+      });
+      setUsers(res.data);
+      setPagination(res.pagination);
+      if (res.counts) setCounts(res.counts);
+    } finally {
+      setLoading(false);
+    }
+  }, [filter, debouncedSearch, page, pageSize]);
+
+  useEffect(() => {
+    fetchUsers();
+  }, [fetchUsers]);
 
   const handleBlockAction = async (isBlocked: boolean) => {
-    if (!selectedUser) return;
+    if (!blockTarget) return;
     setIsUpdating(true);
-    await onToggleBlock(selectedUser.id, isBlocked, isBlocked ? blockReason : undefined);
+    await onToggleBlock(blockTarget.id, isBlocked, isBlocked ? blockReason : undefined);
     setIsUpdating(false);
-    setSelectedUser(null);
+    setBlockTarget(null);
+    await fetchUsers();
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setIsUpdating(true);
+    await onDeleteUser(deleteTarget.id, deleteReason);
+    setIsUpdating(false);
+    setDeleteTarget(null);
+    await fetchUsers();
+  };
+
+  const getTabCount = (tab: 'ALL' | 'ACTIVE' | 'BLOCKED' | 'DELETED') => {
+    if (tab === 'ALL') return counts.all;
+    if (tab === 'ACTIVE') return counts.active;
+    if (tab === 'BLOCKED') return counts.blocked;
+    return counts.deleted;
   };
 
   return (
@@ -66,21 +116,26 @@ export default function UserManagementView({ users, onToggleBlock, isLoading, on
           gap: 16,
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
-          {(['ALL', 'ACTIVE', 'BLOCKED'] as const).map((tab) => {
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {(['ALL', 'ACTIVE', 'BLOCKED', 'DELETED'] as const).map((tab) => {
             const isActive = filter === tab;
-            const count =
+            const label =
               tab === 'ALL'
-                ? users.length
+                ? 'All users'
                 : tab === 'ACTIVE'
-                ? users.filter((u) => !u.is_blocked).length
-                : users.filter((u) => u.is_blocked).length;
-            const label = tab === 'ALL' ? 'All users' : tab === 'ACTIVE' ? 'Active users' : 'Blocked users';
+                  ? 'Active users'
+                  : tab === 'BLOCKED'
+                    ? 'Blocked users'
+                    : 'Deleted users';
 
             return (
               <button
                 key={tab}
-                onClick={() => setFilter(tab)}
+                type="button"
+                onClick={() => {
+                  setFilter(tab);
+                  setPage(1);
+                }}
                 style={{
                   padding: '7px 14px',
                   borderRadius: 'var(--r-full)',
@@ -105,283 +160,275 @@ export default function UserManagementView({ users, onToggleBlock, isLoading, on
                     borderRadius: 10,
                   }}
                 >
-                  {count}
+                  {getTabCount(tab)}
                 </span>
               </button>
             );
           })}
         </div>
 
-        <div style={{ position: 'relative', width: 260 }}>
-          <Search
-            size={14}
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#94a3b8',
-            }}
-          />
-          <input
-            type="text"
-            placeholder="Search username, phone, email..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%', paddingLeft: 34, fontSize: 13 }}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <div style={{ position: 'relative', width: 260 }}>
+            <Search
+              size={14}
+              style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}
+            />
+            <input
+              type="text"
+              placeholder="Search username, phone, email..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ width: '100%', height: 38, paddingLeft: 34, fontSize: 13 }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={fetchUsers}
+            disabled={loading}
+            className="btn-outline"
+            style={{ height: 38, padding: '0 12px', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12.5 }}
+          >
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+          </button>
         </div>
       </div>
 
       {/* Users Table */}
       <div className="card-standard" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+          <table className="table-modern" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr
-                style={{
-                  background: '#f8fafc',
-                  borderBottom: '1px solid var(--border)',
-                  color: '#64748b',
-                  fontSize: 12,
-                  fontWeight: 500,
-                }}
-              >
-                <th style={{ padding: '14px 20px' }}>User / Handle</th>
-                <th style={{ padding: '14px 20px' }}>Contact</th>
-                <th style={{ padding: '14px 20px' }}>Wallet Balance</th>
-                <th style={{ padding: '14px 20px' }}>Dedicated Account</th>
-                <th style={{ padding: '14px 20px' }}>Status</th>
-                <th style={{ padding: '14px 20px', textAlign: 'right' }}>Actions</th>
+              <tr>
+                <th>Customer</th>
+                <th>Contact</th>
+                <th>NGN Balance</th>
+                <th>Virtual Account</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
-              {filteredUsers.map((u) => (
-                <tr
-                  key={u.id}
-                  style={{
-                    borderBottom: '1px solid #f1f5f9',
-                    cursor: 'pointer',
-                    transition: 'background var(--transition)',
-                  }}
-                  onClick={() => {
-                    if (onSelectUser) {
-                      onSelectUser(u);
-                    } else {
-                      setSelectedUser(u);
-                    }
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                >
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                      {u.first_name} {u.last_name}
-                    </div>
-                    <div style={{ fontSize: 12, color: 'var(--primary)' }}>@{u.username}</div>
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ color: '#0f172a' }}>{u.email}</div>
-                    <div style={{ fontSize: 12, color: '#64748b' }}>{u.phone}</div>
-                  </td>
-                  <td style={{ padding: '14px 20px', fontWeight: 600, color: '#0f172a' }}>
-                    ₦{u.balance_ngn.toLocaleString()}
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    {u.virtual_account ? (
-                      <div>
-                        <div style={{ fontFamily: 'monospace', color: '#0f172a', fontWeight: 500 }}>
-                          {u.virtual_account.account_number}
-                        </div>
-                        <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                          {u.virtual_account.bank_name}
-                        </div>
-                      </div>
-                    ) : (
-                      <span style={{ color: '#94a3b8', fontSize: 12 }}>None assigned</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    {u.is_blocked ? (
-                      <span className="badge badge-danger">Blocked</span>
-                    ) : (
-                      <span className="badge badge-verified">Active</span>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                    <button
-                      className="btn-outline"
-                      style={{ padding: '6px 14px', fontSize: 12 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onSelectUser) {
-                          onSelectUser(u);
-                        } else {
-                          setSelectedUser(u);
-                        }
-                      }}
-                    >
-                      Manage
-                    </button>
+              {loading ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
+                    Loading users...
                   </td>
                 </tr>
-              ))}
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: 'center', padding: 48, color: '#64748b' }}>
+                    No users found matching your filter.
+                  </td>
+                </tr>
+              ) : (
+                users.map((u) => {
+                  const fullName = [u.first_name, u.last_name].filter(Boolean).join(' ') || u.username || u.email;
+                  const isDeleted = u.is_deleted || u.status === 'deleted';
+                  return (
+                    <tr
+                      key={u.id}
+                      style={{ cursor: 'pointer' }}
+                      onClick={() => onSelectUser?.(u)}
+                    >
+                      <td>
+                        <div style={{ fontWeight: 600, color: '#0f172a', fontSize: 13.5 }}>{fullName}</div>
+                        <div style={{ fontSize: 11.5, color: '#64748b' }}>@{u.username}</div>
+                      </td>
+                      <td>
+                        <div style={{ fontSize: 13, color: '#334155' }}>{u.email}</div>
+                        <div style={{ fontSize: 11.5, color: '#64748b' }}>{u.phone}</div>
+                      </td>
+                      <td style={{ fontWeight: 700, color: '#0f172a', fontSize: 13.5 }}>
+                        ₦{Number(u.balance_ngn || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </td>
+                      <td>
+                        {u.virtual_account?.account_number ? (
+                          <div>
+                            <div style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                              {u.virtual_account.account_number}
+                            </div>
+                            <div style={{ fontSize: 11.5, color: '#64748b' }}>{u.virtual_account.bank_name}</div>
+                          </div>
+                        ) : (
+                          <span style={{ fontSize: 12, color: '#94a3b8' }}>—</span>
+                        )}
+                      </td>
+                      <td>
+                        {isDeleted ? (
+                          <span className="badge badge-danger">Deleted</span>
+                        ) : u.is_blocked ? (
+                          <span className="badge badge-danger">Blocked</span>
+                        ) : u.status === 'active' ? (
+                          <span className="badge badge-verified">Active</span>
+                        ) : (
+                          <span className="badge badge-pending">{u.status || 'Pending'}</span>
+                        )}
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        {!isDeleted && (
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <button
+                              type="button"
+                              className={u.is_blocked ? 'btn-outline' : 'btn-outline'}
+                              style={{
+                                fontSize: 12,
+                                padding: '5px 10px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                color: u.is_blocked ? '#16a34a' : '#b45309',
+                                borderColor: u.is_blocked ? '#bbf7d0' : '#fde68a',
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setBlockTarget(u);
+                              }}
+                            >
+                              {u.is_blocked ? <Unlock size={13} /> : <Lock size={13} />}
+                              <span>{u.is_blocked ? 'Unblock' : 'Block'}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              className="btn-danger"
+                              style={{
+                                fontSize: 12,
+                                padding: '5px 10px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                              }}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(u);
+                              }}
+                            >
+                              <Trash2 size={13} />
+                              <span>Delete</span>
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
+
+        <TablePagination
+          currentPage={pagination.page}
+          totalItems={pagination.total}
+          pageSize={pageSize}
+          isLoading={loading}
+          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
+          }}
+        />
       </div>
 
-      {/* User Manage Modal */}
-      {selectedUser && (
+      {/* Block / Unblock Modal */}
+      {blockTarget && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
             background: 'rgba(15, 23, 42, 0.45)',
-            backdropFilter: 'blur(4px)',
+            backdropFilter: 'blur(3px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 100,
             padding: 20,
           }}
-          onClick={() => setSelectedUser(null)}
         >
-          <div
-            className="animate-fade-in"
-            style={{
-              width: '100%',
-              maxWidth: 540,
-              padding: 28,
-              background: '#ffffff',
-              borderRadius: 'var(--r-lg)',
-              border: 'none',
-              boxShadow: 'none',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <span className="badge badge-info">Account ID: {selectedUser.id}</span>
-                <h2 style={{ fontSize: 20, fontWeight: 700, color: '#0f172a', margin: '6px 0 2px 0' }}>
-                  {selectedUser.first_name} {selectedUser.last_name}
-                </h2>
-                <p style={{ fontSize: 13, color: '#64748b', margin: 0 }}>
-                  @{selectedUser.username} &bull; {selectedUser.email}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedUser(null)}
-                style={{ padding: 6, borderRadius: '50%', color: '#64748b', background: '#f8fafc' }}
-              >
+          <div className="card-standard animate-fade-in" style={{ width: '100%', maxWidth: 430, padding: 24 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+              <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                {blockTarget.is_blocked ? 'Unblock User Account' : 'Block User Account'}
+              </h3>
+              <button type="button" onClick={() => setBlockTarget(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b' }}>
                 <X size={18} />
               </button>
             </div>
-
-            {/* Financial Overview */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 14,
-                marginTop: 20,
-                padding: '16px',
-                borderRadius: 'var(--r-md)',
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  Wallet balance
-                </div>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#0f172a', marginTop: 2 }}>
-                  ₦{selectedUser.balance_ngn.toLocaleString()}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  Assigned dedicated account
-                </div>
-                <div style={{ fontSize: 13, color: '#0f172a', fontWeight: 600, marginTop: 2, fontFamily: 'monospace' }}>
-                  {selectedUser.virtual_account?.account_number || 'None'}
-                </div>
-                <div style={{ fontSize: 11, color: '#64748b' }}>
-                  {selectedUser.virtual_account?.bank_name}
-                </div>
-              </div>
+            <p style={{ fontSize: 13, color: '#64748b', margin: '0 0 14px' }}>
+              {blockTarget.is_blocked
+                ? `Restore account access for ${blockTarget.email}?`
+                : `Immediately restrict ${blockTarget.email} and revoke active mobile/web sessions.`}
+            </p>
+            {!blockTarget.is_blocked && (
+              <textarea
+                rows={3}
+                value={blockReason}
+                onChange={(e) => setBlockReason(e.target.value)}
+                placeholder="Reason for blocking..."
+                style={{ width: '100%', fontSize: 13, marginBottom: 14 }}
+              />
+            )}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" className="btn-outline" onClick={() => setBlockTarget(null)} disabled={isUpdating}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={blockTarget.is_blocked ? 'btn-success' : 'btn-danger'}
+                disabled={isUpdating}
+                onClick={() => handleBlockAction(!blockTarget.is_blocked)}
+              >
+                {isUpdating ? 'Updating...' : blockTarget.is_blocked ? 'Confirm Unblock' : 'Confirm Block'}
+              </button>
             </div>
+          </div>
+        </div>
+      )}
 
-            {/* Block Scenario Review Section */}
-            <div
-              style={{
-                marginTop: 18,
-                padding: '16px',
-                borderRadius: 'var(--r-md)',
-                background: selectedUser.is_blocked ? 'var(--red-bg)' : '#f8fafc',
-                border: selectedUser.is_blocked
-                  ? '1px solid #fecaca'
-                  : '1px solid var(--border)',
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                {selectedUser.is_blocked ? (
-                  <>
-                    <ShieldAlert size={18} color="var(--red)" />
-                    <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--red)' }}>
-                      Account Blocked & Restricted
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck size={18} color="var(--green)" />
-                    <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--green)' }}>
-                      Account In Good Standing
-                    </span>
-                  </>
-                )}
-              </div>
-
-              {selectedUser.is_blocked && (
-                <div style={{ fontSize: 12.5, color: '#991b1b', marginBottom: 12 }}>
-                  <strong>Reason on Record:</strong> {selectedUser.blocked_reason || 'Administrative restriction.'}
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-                {selectedUser.is_blocked ? (
-                  <button
-                    onClick={() => handleBlockAction(false)}
-                    disabled={isUpdating}
-                    className="btn-success"
-                    style={{ width: '100%', justifyContent: 'center' }}
-                  >
-                    <Unlock size={15} />
-                    <span>Resolve & Unblock Account</span>
-                  </button>
-                ) : (
-                  <div style={{ width: '100%' }}>
-                    <input
-                      type="text"
-                      placeholder="Specify reason for restriction..."
-                      value={blockReason}
-                      onChange={(e) => setBlockReason(e.target.value)}
-                      style={{ width: '100%', marginBottom: 10, fontSize: 12.5 }}
-                    />
-                    <button
-                      onClick={() => handleBlockAction(true)}
-                      disabled={isUpdating}
-                      className="btn-danger"
-                      style={{ width: '100%', justifyContent: 'center' }}
-                    >
-                      <Lock size={15} />
-                      <span>Restrict & Block Account</span>
-                    </button>
-                  </div>
-                )}
-              </div>
+      {/* Soft-Delete Confirmation Modal */}
+      {deleteTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: 20,
+          }}
+        >
+          <div className="card-standard animate-fade-in" style={{ width: '100%', maxWidth: 440, padding: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <AlertTriangle size={20} color="#dc2626" />
+              <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                Delete User Account
+              </h3>
+            </div>
+            <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, margin: '0 0 14px' }}>
+              Are you sure you want to delete <strong>{deleteTarget.email}</strong>? Their account will be marked deleted, all active sessions will be revoked immediately, and their virtual account and push tokens will be deactivated. Financial transaction records are preserved for audit compliance.
+            </p>
+            <textarea
+              rows={2}
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Reason for deletion..."
+              style={{ width: '100%', fontSize: 13, marginBottom: 16 }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button type="button" className="btn-outline" onClick={() => setDeleteTarget(null)} disabled={isUpdating}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-danger"
+                disabled={isUpdating}
+                onClick={handleDeleteConfirm}
+              >
+                {isUpdating ? 'Deleting...' : 'Delete User'}
+              </button>
             </div>
           </div>
         </div>

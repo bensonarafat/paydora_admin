@@ -31,6 +31,7 @@ import {
   BillerProductItem, 
   BillsSubTab 
 } from '@/types/admin';
+import TablePagination from '@/components/common/TablePagination';
 
 interface BillsManagementViewProps {
   categories: BillCategoryConfigItem[];
@@ -79,6 +80,12 @@ export default function BillsManagementView({
   const [providerFilter, setProviderFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'AVAILABLE' | 'DISABLED'>('ALL');
   const [hotFilter, setHotFilter] = useState<'ALL' | 'HOT_ONLY'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeSubTab, search, providerFilter, statusFilter, hotFilter, pageSize]);
 
   // Modal Editing & Creating States
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
@@ -491,6 +498,10 @@ export default function BillsManagementView({
     return matchSearch && matchProvider && matchStatus && matchHot;
   });
 
+  const paginatedCategories = filteredCategories.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedBillers = filteredBillers.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedProducts = filteredProducts.slice((page - 1) * pageSize, page * pageSize);
+
   // Category Icon Renderer: use semantic icon for SVG asset paths
   const renderCategoryIcon = (iconPath?: string | null, code?: string) => {
     if (iconPath && (iconPath.startsWith('http://') || iconPath.startsWith('https://') || iconPath.startsWith('data:'))) {
@@ -849,7 +860,7 @@ export default function BillsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredCategories.map((cat) => (
+                  paginatedCategories.map((cat) => (
                     <tr
                       key={cat.id}
                       onClick={() => openEditCategory(cat)}
@@ -1089,6 +1100,17 @@ export default function BillsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredCategories.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -1123,7 +1145,7 @@ export default function BillsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredBillers.map((biller) => (
+                  paginatedBillers.map((biller) => (
                     <tr
                       key={biller.id}
                       onClick={() => openEditBiller(biller)}
@@ -1335,6 +1357,17 @@ export default function BillsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredBillers.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -1370,7 +1403,7 @@ export default function BillsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredProducts.map((prod) => (
+                  paginatedProducts.map((prod) => (
                     <tr
                       key={prod.id}
                       onClick={() => openEditProduct(prod)}
@@ -1563,6 +1596,17 @@ export default function BillsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredProducts.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 

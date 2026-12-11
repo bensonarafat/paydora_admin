@@ -27,7 +27,6 @@ interface KycDetailsViewProps {
   item: KycReviewItem;
   user?: UserAccount | null;
   onBack: () => void;
-  onUpdateStatus: (userId: string, status: KycStatus, reason?: string) => Promise<void>;
   onNavigateTab: (tab: AdminTab) => void;
 }
 
@@ -35,37 +34,14 @@ export default function KycDetailsView({
   item,
   user,
   onBack,
-  onUpdateStatus,
   onNavigateTab,
 }: KycDetailsViewProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showRejectModal, setShowRejectModal] = useState(false);
-  const [rejectReason, setRejectReason] = useState('BVN official names do not match account holder registration names.');
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
     setCopiedKey(label);
     setTimeout(() => setCopiedKey(null), 2500);
-  };
-
-  const handleApprove = async () => {
-    setIsSubmitting(true);
-    await onUpdateStatus(item.user_id, 'verified');
-    setIsSubmitting(false);
-  };
-
-  const handleReject = async () => {
-    setIsSubmitting(true);
-    await onUpdateStatus(item.user_id, 'rejected', rejectReason);
-    setIsSubmitting(false);
-    setShowRejectModal(false);
-  };
-
-  const handleMarkReview = async () => {
-    setIsSubmitting(true);
-    await onUpdateStatus(item.user_id, 'under_review');
-    setIsSubmitting(false);
   };
 
   const formatDate = (isoStr: string) => {
@@ -127,42 +103,21 @@ export default function KycDetailsView({
           <span>Back to KYC compliance</span>
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {item.status !== 'verified' && (
-            <button
-              onClick={handleApprove}
-              disabled={isSubmitting}
-              className="btn-success"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-            >
-              <CheckCircle2 size={15} />
-              <span>{isSubmitting ? 'Approving...' : 'Approve verification'}</span>
-            </button>
-          )}
-
-          {item.status !== 'rejected' && (
-            <button
-              onClick={() => setShowRejectModal(true)}
-              disabled={isSubmitting}
-              className="btn-danger"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-            >
-              <XCircle size={15} />
-              <span>Reject submission</span>
-            </button>
-          )}
-
-          {item.status !== 'under_review' && item.status !== 'verified' && (
-            <button
-              onClick={handleMarkReview}
-              disabled={isSubmitting}
-              className="btn-outline"
-              style={{ fontSize: 13, padding: '8px 16px' }}
-            >
-              <Clock size={15} />
-              <span>Mark as under review</span>
-            </button>
-          )}
+        <div
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '6px 12px',
+            borderRadius: 'var(--r-full)',
+            background: '#f1f5f9',
+            color: '#475569',
+            fontSize: 12,
+            fontWeight: 600,
+          }}
+        >
+          <ShieldCheck size={14} color="#2563eb" />
+          <span>Automated KYC (Read-Only)</span>
         </div>
       </div>
 
@@ -589,84 +544,6 @@ export default function KycDetailsView({
           </div>
         </div>
       </div>
-
-      {/* Reject Modal */}
-      {showRejectModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.45)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
-          <div
-            className="animate-fade-in card-standard"
-            style={{ width: '100%', maxWidth: 440, padding: 24 }}
-          >
-            <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: 0 }}>
-              Reject KYC submission
-            </h3>
-            <p style={{ fontSize: 13, color: '#64748b', margin: '6px 0 16px 0' }}>
-              Please specify the compliance reason for declining {item.full_name}&apos;s verification.
-            </p>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <button
-                onClick={() => setRejectReason('BVN official names do not match account holder registration names.')}
-                className="btn-outline"
-                style={{ justifyContent: 'flex-start', fontSize: 12, textAlign: 'left', padding: '8px 12px' }}
-              >
-                BVN name mismatch with registered name
-              </button>
-              <button
-                onClick={() => setRejectReason('ID document photo is blurry, unreadable, or expired.')}
-                className="btn-outline"
-                style={{ justifyContent: 'flex-start', fontSize: 12, textAlign: 'left', padding: '8px 12px' }}
-              >
-                ID document photo is blurry or expired
-              </button>
-              <button
-                onClick={() => setRejectReason('Facial biometric liveness score below security compliance threshold.')}
-                className="btn-outline"
-                style={{ justifyContent: 'flex-start', fontSize: 12, textAlign: 'left', padding: '8px 12px' }}
-              >
-                Biometric score below required threshold
-              </button>
-            </div>
-
-            <textarea
-              rows={3}
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              style={{ width: '100%', marginTop: 12, fontSize: 13 }}
-            />
-
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 16 }}>
-              <button
-                onClick={() => setShowRejectModal(false)}
-                className="btn-outline"
-                style={{ fontSize: 13 }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleReject}
-                disabled={isSubmitting}
-                className="btn-danger"
-                style={{ fontSize: 13 }}
-              >
-                {isSubmitting ? 'Rejecting...' : 'Confirm Rejection'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

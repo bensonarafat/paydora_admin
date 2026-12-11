@@ -9,6 +9,7 @@ import KycReviewView from '@/components/features/kyc/KycReviewView';
 import UserManagementView from '@/components/features/users/UserManagementView';
 import TransactionsView from '@/components/features/transactions/TransactionsView';
 import TransactionDetailsView from '@/components/features/transactions/TransactionDetailsView';
+import TransactionMetricsView from '@/components/features/metrics/TransactionMetricsView';
 import KycDetailsView from '@/components/features/kyc/KycDetailsView';
 import UserDetailsView from '@/components/features/users/UserDetailsView';
 import BroadcastMailView from '@/components/features/broadcast/BroadcastMailView';
@@ -65,6 +66,7 @@ function parseRoute(pathname: string, search: string): {
     'users',
     'wishlist',
     'transactions',
+    'metrics',
     'bills',
     'whatsapp',
     'broadcast',
@@ -382,20 +384,21 @@ export default function AdminPage() {
     return () => window.removeEventListener('popstate', handlePopState);
   }, [users, transactions, kycItems]);
 
-  // Actions
-  const handleUpdateKycStatus = async (userId: string, status: KycStatus, reason?: string) => {
-    const res = await adminApi.updateKycStatus(userId, status, reason);
+  const handleToggleUserBlock = async (userId: string, isBlocked: boolean, reason?: string) => {
+    const res = await adminApi.toggleUserBlock(userId, isBlocked, reason);
     if (res.success) {
       showToast(res.message);
       await loadData();
     }
   };
 
-  const handleToggleUserBlock = async (userId: string, isBlocked: boolean, reason?: string) => {
-    const res = await adminApi.toggleUserBlock(userId, isBlocked, reason);
+  const handleDeleteUser = async (userId: string, reason?: string) => {
+    const res = await adminApi.deleteUser(userId, reason);
     if (res.success) {
       showToast(res.message);
       await loadData();
+    } else {
+      showToast(res.message || 'Failed to delete user');
     }
   };
 
@@ -707,12 +710,6 @@ export default function AdminPage() {
                 setSelectedKycItem(null);
                 navigateTo(tab);
               }}
-              onUpdateStatus={async (userId, status, reason) => {
-                await handleUpdateKycStatus(userId, status, reason);
-                setSelectedKycItem((prev) =>
-                  prev ? { ...prev, status, rejection_reason: reason || prev.rejection_reason } : null
-                );
-              }}
             />
           ) : selectedUser ? (
             <UserDetailsView
@@ -726,6 +723,10 @@ export default function AdminPage() {
               onToggleBlock={async (userId, isBlocked, reason) => {
                 await handleToggleUserBlock(userId, isBlocked, reason);
                 setSelectedUser((prev) => (prev ? { ...prev, is_blocked: isBlocked, blocked_reason: reason } : null));
+              }}
+              onDeleteUser={async (userId, reason) => {
+                await handleDeleteUser(userId, reason);
+                setSelectedUser(null);
               }}
               onNavigateTab={(tab) => {
                 setSelectedUser(null);
@@ -762,7 +763,6 @@ export default function AdminPage() {
               {activeTab === 'kyc' && (
                 <KycReviewView
                   items={kycItems}
-                  onUpdateStatus={handleUpdateKycStatus}
                   isLoading={isRefreshing}
                   onSelectItem={(item) => {
                     setSelectedKycItem(item);
@@ -775,6 +775,7 @@ export default function AdminPage() {
                 <UserManagementView
                   users={users}
                   onToggleBlock={handleToggleUserBlock}
+                  onDeleteUser={handleDeleteUser}
                   isLoading={isRefreshing}
                   onSelectUser={(u) => {
                     setSelectedUser(u);
@@ -806,6 +807,8 @@ export default function AdminPage() {
                   }}
                 />
               )}
+
+              {activeTab === 'metrics' && <TransactionMetricsView />}
 
               {activeTab === 'bills' && (
                 <BillsManagementView

@@ -1,16 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
-import { 
-  ReceiptText, 
-  Search, 
-  CheckCircle2, 
-  XCircle, 
-  Clock, 
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Search,
   X,
-  ChevronDown
+  Smartphone,
+  Globe,
+  Server,
 } from 'lucide-react';
-import { TransactionItem, TransactionStatus, TransactionType, formatTransactionType, formatTransactionStatus } from '@/types/admin';
+import {
+  TransactionItem,
+  TransactionStatus,
+  formatTransactionType,
+  formatTransactionStatus,
+  formatTransactionDevice,
+} from '@/types/admin';
+import { adminApi } from '@/lib/api';
+import TablePagination from '@/components/common/TablePagination';
 
 interface TransactionsViewProps {
   transactions: TransactionItem[];
@@ -18,20 +24,99 @@ interface TransactionsViewProps {
   onSelectTransaction?: (tx: TransactionItem) => void;
 }
 
+type DeviceFilter = 'ALL' | 'ios' | 'android' | 'web' | 'system';
+
+function DeviceBadge({ device }: { device?: string | null }) {
+  const norm = String(device || 'unknown').toLowerCase();
+  const label = formatTransactionDevice(norm);
+
+  let bg = '#f1f5f9';
+  let color = '#475569';
+  let icon = <Server size={12} />;
+
+  if (norm === 'ios') {
+    bg = '#f1f5f9';
+    color = '#0f172a';
+    icon = <Smartphone size={12} />;
+  } else if (norm === 'android') {
+    bg = '#ecfdf3';
+    color = '#15803d';
+    icon = <Smartphone size={12} />;
+  } else if (norm === 'web') {
+    bg = '#eff6ff';
+    color = '#1d4ed8';
+    icon = <Globe size={12} />;
+  } else if (norm === 'system') {
+    bg = '#f8fafc';
+    color = '#64748b';
+    icon = <Server size={12} />;
+  }
+
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 5,
+        padding: '3px 9px',
+        borderRadius: 'var(--r-full)',
+        background: bg,
+        color,
+        fontSize: 11.5,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {icon}
+      <span>{label}</span>
+    </span>
+  );
+}
+
 export default function TransactionsView({ transactions, isLoading, onSelectTransaction }: TransactionsViewProps) {
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<TransactionStatus | 'ALL'>('ALL');
+  const [deviceFilter, setDeviceFilter] = useState<DeviceFilter>('ALL');
   const [selectedTx, setSelectedTx] = useState<TransactionItem | null>(null);
 
-  const filtered = transactions.filter((tx) => {
-    const matchStatus = statusFilter === 'ALL' || tx.status === statusFilter;
-    const q = search.toLowerCase();
-    const matchSearch =
-      tx.reference.toLowerCase().includes(q) ||
-      tx.user_name.toLowerCase().includes(q) ||
-      tx.user_email.toLowerCase().includes(q);
-    return matchStatus && matchSearch;
-  });
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [rows, setRows] = useState<TransactionItem[]>(transactions);
+  const [totalItems, setTotalItems] = useState<number>(transactions.length);
+  const [isFetching, setIsFetching] = useState(false);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [statusFilter, deviceFilter, debouncedSearch, pageSize]);
+
+  const fetchTransactions = useCallback(async () => {
+    setIsFetching(true);
+    try {
+      const res = await adminApi.getTransactionsPaginated({
+        page,
+        limit: pageSize,
+        status: statusFilter,
+        device: deviceFilter,
+        search: debouncedSearch,
+      });
+      setRows(res.data);
+      setTotalItems(res.pagination.total);
+    } finally {
+      setIsFetching(false);
+    }
+  }, [page, pageSize, statusFilter, deviceFilter, debouncedSearch]);
+
+  useEffect(() => {
+    fetchTransactions();
+  }, [fetchTransactions]);
+
+  const effectiveLoading = isLoading || isFetching;
 
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -41,24 +126,79 @@ export default function TransactionsView({ transactions, isLoading, onSelectTran
         style={{
           padding: '16px 20px',
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: 16,
+          flexDirection: 'column',
+          gap: 12,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <span style={{ fontSize: 13, fontWeight: 500, color: '#64748b' }}>Filter by status:</span>
-          {(['ALL', 'SUCCESS', 'PENDING', 'FAILED'] as const).map((st) => {
-            const isActive = statusFilter === st;
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 16,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontSize: 13, fontWeight: 500, color: '#64748b' }}>Status:</span>
+            {(['ALL', 'SUCCESS', 'PENDING', 'FAILED'] as const).map((st) => {
+              const isActive = statusFilter === st;
+              return (
+                <button
+                  key={st}
+                  onClick={() => setStatusFilter(st)}
+                  style={{
+                    padding: '6px 13px',
+                    borderRadius: 'var(--r-full)',
+                    fontSize: 12.5,
+                    fontWeight: isActive ? 600 : 500,
+                    background: isActive ? '#eff6ff' : 'transparent',
+                    color: isActive ? 'var(--primary)' : '#64748b',
+                    border: isActive ? '1px solid #bfdbfe' : '1px solid #e2e8f0',
+                    cursor: 'pointer',
+                    transition: 'all var(--transition)',
+                  }}
+                >
+                  {st === 'ALL' ? 'All' : formatTransactionStatus(st)}
+                </button>
+              );
+            })}
+          </div>
+
+          <div style={{ position: 'relative', width: 260 }}>
+            <Search
+              size={14}
+              style={{
+                position: 'absolute',
+                left: 12,
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: '#94a3b8',
+              }}
+            />
+            <input
+              type="text"
+              placeholder="Search reference, user, device..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ width: '100%', paddingLeft: 34, fontSize: 13 }}
+            />
+          </div>
+        </div>
+
+        {/* Device Filter Row */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 4, borderTop: '1px solid #f1f5f9' }}>
+          <span style={{ fontSize: 13, fontWeight: 500, color: '#64748b' }}>Device:</span>
+          {(['ALL', 'ios', 'android', 'web', 'system'] as const).map((dev) => {
+            const isActive = deviceFilter === dev;
             return (
               <button
-                key={st}
-                onClick={() => setStatusFilter(st)}
+                key={dev}
+                onClick={() => setDeviceFilter(dev)}
                 style={{
-                  padding: '7px 14px',
+                  padding: '5px 12px',
                   borderRadius: 'var(--r-full)',
-                  fontSize: 12.5,
+                  fontSize: 12,
                   fontWeight: isActive ? 600 : 500,
                   background: isActive ? '#eff6ff' : 'transparent',
                   color: isActive ? 'var(--primary)' : '#64748b',
@@ -67,30 +207,10 @@ export default function TransactionsView({ transactions, isLoading, onSelectTran
                   transition: 'all var(--transition)',
                 }}
               >
-                {st === 'ALL' ? 'All' : formatTransactionStatus(st)}
+                {dev === 'ALL' ? 'All devices' : formatTransactionDevice(dev)}
               </button>
             );
           })}
-        </div>
-
-        <div style={{ position: 'relative', width: 260 }}>
-          <Search
-            size={14}
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#94a3b8',
-            }}
-          />
-          <input
-            type="text"
-            placeholder="Search reference or user..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%', paddingLeft: 34, fontSize: 13 }}
-          />
         </div>
       </div>
 
@@ -111,88 +231,117 @@ export default function TransactionsView({ transactions, isLoading, onSelectTran
                 <th style={{ padding: '14px 20px' }}>Reference</th>
                 <th style={{ padding: '14px 20px' }}>User Details</th>
                 <th style={{ padding: '14px 20px' }}>Payment Rail</th>
-                <th style={{ padding: '14px 20px' }}>Amount & Fee</th>
+                <th style={{ padding: '14px 20px' }}>Device</th>
+                <th style={{ padding: '14px 20px' }}>Amount &amp; Fee</th>
                 <th style={{ padding: '14px 20px' }}>Status</th>
                 <th style={{ padding: '14px 20px' }}>Created</th>
                 <th style={{ padding: '14px 20px', textAlign: 'right' }}>Action</th>
               </tr>
             </thead>
             <tbody>
-              {filtered.map((tx) => (
-                <tr
-                  key={tx.id}
-                  style={{
-                    borderBottom: '1px solid #f1f5f9',
-                    cursor: 'pointer',
-                    transition: 'background var(--transition)',
-                  }}
-                  onClick={() => {
-                    if (onSelectTransaction) {
-                      onSelectTransaction(tx);
-                    } else {
-                      setSelectedTx(tx);
-                    }
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                >
-                  <td style={{ padding: '14px 20px', fontFamily: 'monospace', color: '#475569' }}>
-                    {tx.reference}
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{tx.user_name}</div>
-                    <div style={{ fontSize: 12, color: '#64748b' }}>{tx.user_email}</div>
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <span className="badge badge-info">{formatTransactionType(tx.type)}</span>
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                      ₦{tx.amount.toLocaleString()}
-                    </div>
-                    {tx.fee > 0 && (
-                      <div style={{ fontSize: 11, color: '#64748b' }}>
-                        Fee: ₦{tx.fee.toFixed(2)}
-                      </div>
-                    )}
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <span
-                      className={`badge ${
-                        tx.status === 'SUCCESS'
-                          ? 'badge-verified'
-                          : tx.status === 'FAILED'
-                          ? 'badge-danger'
-                          : 'badge-pending'
-                      }`}
-                    >
-                      {formatTransactionStatus(tx.status)}
-                    </span>
-                  </td>
-                  <td style={{ padding: '14px 20px', color: '#64748b', fontSize: 12 }}>
-                    {new Date(tx.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                    <button
-                      className="btn-outline"
-                      style={{ padding: '6px 12px', fontSize: 12 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onSelectTransaction) {
-                          onSelectTransaction(tx);
-                        } else {
-                          setSelectedTx(tx);
-                        }
-                      }}
-                    >
-                      View details ➜
-                    </button>
+              {effectiveLoading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ padding: '32px 20px', textAlign: 'center', color: '#64748b' }}>
+                    Loading transactions...
                   </td>
                 </tr>
-              ))}
+              ) : !effectiveLoading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={8} style={{ padding: '32px 20px', textAlign: 'center', color: '#64748b' }}>
+                    No transactions match the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                rows.map((tx) => (
+                  <tr
+                    key={tx.id}
+                    style={{
+                      borderBottom: '1px solid #f1f5f9',
+                      cursor: 'pointer',
+                      transition: 'background var(--transition)',
+                    }}
+                    onClick={() => {
+                      if (onSelectTransaction) {
+                        onSelectTransaction(tx);
+                      } else {
+                        setSelectedTx(tx);
+                      }
+                    }}
+                    onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
+                    onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+                  >
+                    <td style={{ padding: '14px 20px', fontFamily: 'monospace', color: '#475569' }}>
+                      {tx.reference}
+                    </td>
+                    <td style={{ padding: '14px 20px' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>{tx.user_name}</div>
+                      <div style={{ fontSize: 12, color: '#64748b' }}>{tx.user_email}</div>
+                    </td>
+                    <td style={{ padding: '14px 20px' }}>
+                      <span className="badge badge-info">{formatTransactionType(tx.type)}</span>
+                    </td>
+                    <td style={{ padding: '14px 20px' }}>
+                      <DeviceBadge device={tx.device || tx.metadata?.device} />
+                    </td>
+                    <td style={{ padding: '14px 20px' }}>
+                      <div style={{ fontWeight: 600, color: '#0f172a' }}>
+                        ₦{tx.amount.toLocaleString()}
+                      </div>
+                      {tx.fee > 0 && (
+                        <div style={{ fontSize: 11, color: '#64748b' }}>
+                          Fee: ₦{tx.fee.toFixed(2)}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ padding: '14px 20px' }}>
+                      <span
+                        className={`badge ${
+                          tx.status === 'SUCCESS'
+                            ? 'badge-verified'
+                            : tx.status === 'FAILED'
+                            ? 'badge-danger'
+                            : 'badge-pending'
+                        }`}
+                      >
+                        {formatTransactionStatus(tx.status)}
+                      </span>
+                    </td>
+                    <td style={{ padding: '14px 20px', color: '#64748b', fontSize: 12 }}>
+                      {new Date(tx.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                    </td>
+                    <td style={{ padding: '14px 20px', textAlign: 'right' }}>
+                      <button
+                        className="btn-outline"
+                        style={{ padding: '6px 12px', fontSize: 12 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onSelectTransaction) {
+                            onSelectTransaction(tx);
+                          } else {
+                            setSelectedTx(tx);
+                          }
+                        }}
+                      >
+                        View details ➜
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
+        <TablePagination
+          currentPage={page}
+          totalItems={totalItems}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          isLoading={effectiveLoading}
+        />
       </div>
 
       {/* Transaction Details Modal */}
@@ -226,7 +375,10 @@ export default function TransactionsView({ transactions, isLoading, onSelectTran
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
               <div>
-                <span className="badge badge-info">{selectedTx.type}</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span className="badge badge-info">{selectedTx.type}</span>
+                  <DeviceBadge device={selectedTx.device || selectedTx.metadata?.device} />
+                </div>
                 <h2 style={{ fontSize: 22, fontWeight: 700, color: '#0f172a', margin: '8px 0 2px 0' }}>
                   ₦{selectedTx.amount.toLocaleString()}
                 </h2>

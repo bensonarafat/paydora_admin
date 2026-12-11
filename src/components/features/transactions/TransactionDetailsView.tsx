@@ -15,9 +15,12 @@ import {
   Zap,
   ArrowDownLeft,
   ArrowUpRight,
-  FileText
+  FileText,
+  Smartphone,
+  Globe,
+  Server
 } from 'lucide-react';
-import { TransactionItem, UserAccount, formatTransactionType, formatTransactionStatus } from '@/types/admin';
+import { TransactionItem, UserAccount, formatTransactionType, formatTransactionStatus, formatTransactionDevice } from '@/types/admin';
 import { AdminTab } from '@/components/layout/AdminSidebar';
 import { adminApi } from '@/lib/api';
 
@@ -121,6 +124,9 @@ export default function TransactionDetailsView({
   const providerReference = transaction.provider_reference || meta.transaction_ref || meta.transaction_reference || 'N/A';
   const sessionId = transaction.session_id || meta.session_id || meta.nip_session_id || 'N/A';
   const ipAddress = transaction.ip_address || meta.ip_address || meta.ip || 'N/A';
+  const resolvedDevice = String(transaction.device || meta.device || 'unknown').toLowerCase();
+  const deviceLabel = formatTransactionDevice(resolvedDevice);
+  const appVersion = transaction.app_version || meta.app_version;
   const gatewayResponse = transaction.gateway_response || meta.response_message || meta.message || (
     transaction.status === 'SUCCESS' ? '00 Transaction Approved & Settled' : transaction.status === 'FAILED' ? 'Transaction Failed' : 'Pending Provider Settlement'
   );
@@ -245,6 +251,38 @@ export default function TransactionDetailsView({
                 {isDebit ? <ArrowUpRight size={12} /> : <ArrowDownLeft size={12} />}
                 <span>{isDebit ? 'Outbound Debit' : 'Inbound Credit'}</span>
               </span>
+              <span
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 600,
+                  padding: '3px 9px',
+                  borderRadius: 'var(--r-full)',
+                  background:
+                    resolvedDevice === 'android'
+                      ? '#ecfdf3'
+                      : resolvedDevice === 'web'
+                      ? '#eff6ff'
+                      : '#f1f5f9',
+                  color:
+                    resolvedDevice === 'android'
+                      ? '#15803d'
+                      : resolvedDevice === 'web'
+                      ? '#1d4ed8'
+                      : '#0f172a',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                {resolvedDevice === 'web' ? (
+                  <Globe size={12} />
+                ) : resolvedDevice === 'ios' || resolvedDevice === 'android' ? (
+                  <Smartphone size={12} />
+                ) : (
+                  <Server size={12} />
+                )}
+                <span>{deviceLabel}</span>
+              </span>
             </div>
 
             <div style={{ fontSize: 32, fontWeight: 800, color: '#0f172a', marginTop: 14, letterSpacing: '-0.5px' }}>
@@ -325,6 +363,14 @@ export default function TransactionDetailsView({
                 <span style={{ fontSize: 13, color: '#64748b' }}>Channel</span>
                 <span style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
                   {transaction.channel || (isDebit ? 'Outbound Transfer' : 'Inbound Deposit')}
+                </span>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: 10, borderBottom: '1px solid #f1f5f9' }}>
+                <span style={{ fontSize: 13, color: '#64748b' }}>Device / Platform</span>
+                <span style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                  {deviceLabel}
+                  {appVersion ? ` (v${appVersion})` : ''}
                 </span>
               </div>
 

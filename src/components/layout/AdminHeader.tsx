@@ -63,9 +63,9 @@ export default function AdminHeader({
       case 'overview':
         return { title: 'Executive Overview', subtitle: 'Live telemetry, operational volume, and queue processing' };
       case 'kyc':
-        return { title: 'Identity & KYC Review', subtitle: 'Verify BVN, NIN, DOB records and enforce compliance limits' };
+        return { title: 'KYC Submissions', subtitle: 'Read-only directory of submitted customer identity verifications' };
       case 'users':
-        return { title: 'Users', subtitle: 'Inspect customer profiles, wallets, and manage account restrictions' };
+        return { title: 'Users', subtitle: 'Inspect customer profiles, wallets, block or delete accounts' };
       case 'wishlist':
         if (wishlistSubTab === 'wealth') {
           return {
@@ -79,6 +79,8 @@ export default function AdminHeader({
         };
       case 'transactions':
         return { title: 'Balance Transactions', subtitle: 'Track incoming and outgoing transfers, receipts, and settlement history' };
+      case 'metrics':
+        return { title: 'Transaction Metrics', subtitle: 'Completed vs failed transactions, volume trends, fees, and rail breakdowns' };
       case 'bills':
         if (billsSubTab === 'billers') {
           return { title: 'Standard Billers', subtitle: 'Manage telecom operators, utility companies, logos, and commission rates' };

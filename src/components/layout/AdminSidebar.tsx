@@ -25,7 +25,8 @@ import {
   Sliders,
   Sparkles,
   CreditCard,
-  TrendingUp
+  TrendingUp,
+  BarChart3
 } from 'lucide-react';
 import { AdminUser, BillsSubTab, LogsSubTab, SettingsSubTab, WishlistSubTab } from '@/types/admin';
 
@@ -34,7 +35,8 @@ export type AdminTab =
   | 'kyc' 
   | 'users' 
   | 'wishlist'
-  | 'transactions' 
+  | 'transactions'
+  | 'metrics'
   | 'bills'
   | 'whatsapp' 
   | 'broadcast' 
@@ -107,6 +109,11 @@ export default function AdminSidebar({
       id: 'transactions',
       label: 'Transactions',
       icon: <ReceiptText size={18} />,
+    },
+    {
+      id: 'metrics',
+      label: 'Transaction Metrics',
+      icon: <BarChart3 size={18} />,
     },
     {
       id: 'bills',

@@ -1,6 +1,7 @@
 import { 
   AdminUser, 
-  AudienceStats, 
+  AudienceStats,
+  PushCampaignLogItem,
   BankConfigItem, 
   BillCategoryConfigItem,
   BillerProductItem,
@@ -8,8 +9,10 @@ import {
   KycReviewItem, 
   KycStatus, 
   StandardBillerItem,
-  SystemMetrics, 
-  TransactionItem, 
+  SystemMetrics,
+  TransactionItem,
+  TransactionMetricsData,
+  PaginationMeta,
   UserAccount,
   WhatsAppConversation,
   WhatsAppMessage,
@@ -104,12 +107,63 @@ export const adminApi = {
     }
   },
 
-  async login(email: string, password: string): Promise<{ success: boolean; user?: AdminUser; error?: string }> {
+  async login(email: string, password: string): Promise<{
+    success: boolean;
+    user?: AdminUser;
+    requires2fa?: boolean;
+    mfaSetupRequired?: boolean;
+    mfaToken?: string;
+    otpauthUrl?: string;
+    manualSecret?: string;
+    error?: string;
+  }> {
     try {
       const res = await fetch(`${API_BASE}/v1/admin/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: email.trim(), password }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.data?.requires_2fa) {
+        return {
+          success: true,
+          requires2fa: true,
+          mfaSetupRequired: Boolean(data.data.mfa_setup_required),
+          mfaToken: data.data.mfa_token,
+          otpauthUrl: data.data.otpauth_url,
+          manualSecret: data.data.manual_secret,
+        };
+      }
+      if (res.ok && data?.data?.user) {
+        const admin: AdminUser = {
+          id: String(data.data.user.id),
+          email: data.data.user.email,
+          name: data.data.user.name || 'Admin User',
+          first_name: data.data.user.first_name || '',
+          last_name: data.data.user.last_name || '',
+          phone: data.data.user.phone || '',
+          gender: data.data.user.gender || undefined,
+          role: data.data.user.role || 'ADMIN',
+          is_admin: true,
+          totp_enabled: Boolean(data.data.user.totp_enabled),
+          token: data.data.token,
+        };
+        this.setAdminSession(admin);
+        return { success: true, user: admin };
+      } else {
+        return { success: false, error: data?.message || 'Invalid administrator credentials' };
+      }
+    } catch {
+      return { success: false, error: 'Connection to Paydora API server failed.' };
+    }
+  },
+
+  async verify2fa(mfaToken: string, code: string): Promise<{ success: boolean; user?: AdminUser; error?: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/login/verify-2fa`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mfa_token: mfaToken, code: code.replace(/\D/g, '') }),
       });
       const data = await res.json();
       if (res.ok && data?.data?.user) {
@@ -123,15 +177,32 @@ export const adminApi = {
           gender: data.data.user.gender || undefined,
           role: data.data.user.role || 'ADMIN',
           is_admin: true,
+          totp_enabled: true,
           token: data.data.token,
         };
         this.setAdminSession(admin);
         return { success: true, user: admin };
-      } else {
-        return { success: false, error: data?.message || 'Invalid administrator credentials' };
       }
+      return { success: false, error: data?.message || 'Invalid authenticator code.' };
     } catch {
       return { success: false, error: 'Connection to Paydora API server failed.' };
+    }
+  },
+
+  async reset2fa(currentPassword: string): Promise<{ success: boolean; message?: string; error?: string }> {
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/2fa/reset`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ current_password: currentPassword }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.status) {
+        return { success: true, message: data.message || 'Authenticator app reset.' };
+      }
+      return { success: false, error: data?.message || 'Failed to reset authenticator app.' };
+    } catch {
+      return { success: false, error: 'Network error resetting authenticator.' };
     }
   },
 
@@ -294,56 +365,100 @@ export const adminApi = {
     };
   },
 
-  // 2. KYC Submissions & Compliance Reviews
+  // 2. KYC Submissions (Read-Only, Paginated)
+  async getKycSubmissionsPaginated(params?: {
+    status?: KycStatus | 'ALL';
+    search?: string;
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    data: KycReviewItem[];
+    pagination: PaginationMeta;
+    counts?: { all: number; pending: number; under_review: number; verified: number; rejected: number };
+  }> {
+    try {
+      const qs = new URLSearchParams();
+      if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+      if (params?.search?.trim()) qs.set('search', params.search.trim());
+      qs.set('page', String(params?.page || 1));
+      qs.set('limit', String(params?.limit || 20));
+
+      const res = await fetch(`${API_BASE}/v1/admin/kyc/submissions?${qs.toString()}`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        return {
+          data: Array.isArray(json?.data) ? json.data : [],
+          pagination: json?.pagination || {
+            total: Array.isArray(json?.data) ? json.data.length : 0,
+            page: params?.page || 1,
+            limit: params?.limit || 20,
+            totalPages: 1,
+          },
+          counts: json?.counts,
+        };
+      }
+    } catch (err) {
+      console.warn('[adminApi] getKycSubmissionsPaginated error:', err);
+    }
+    return {
+      data: [],
+      pagination: { total: 0, page: params?.page || 1, limit: params?.limit || 20, totalPages: 1 },
+    };
+  },
+
   async getKycSubmissions(statusFilter?: KycStatus | 'ALL'): Promise<KycReviewItem[]> {
-    try {
-      const url = statusFilter && statusFilter !== 'ALL'
-        ? `${API_BASE}/v1/admin/kyc/submissions?status=${statusFilter}`
-        : `${API_BASE}/v1/admin/kyc/submissions`;
+    const res = await this.getKycSubmissionsPaginated({ status: statusFilter, page: 1, limit: 100 });
+    return res.data;
+  },
 
-      const res = await fetch(url, { headers: getAuthHeaders() });
+  // 3. User Directory, Restriction & Soft-Delete (Paginated)
+  async getUsersPaginated(params?: {
+    search?: string;
+    status?: 'ALL' | 'ACTIVE' | 'BLOCKED' | 'DELETED';
+    page?: number;
+    limit?: number;
+  }): Promise<{
+    data: UserAccount[];
+    pagination: PaginationMeta;
+    counts?: { all: number; active: number; blocked: number; deleted: number };
+  }> {
+    try {
+      const qs = new URLSearchParams();
+      if (params?.search?.trim()) qs.set('search', params.search.trim());
+      if (params?.status) qs.set('status', params.status);
+      qs.set('page', String(params?.page || 1));
+      qs.set('limit', String(params?.limit || 20));
+
+      const res = await fetch(`${API_BASE}/v1/admin/users?${qs.toString()}`, {
+        headers: getAuthHeaders(),
+      });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.data)) return json.data;
+        return {
+          data: Array.isArray(json?.data) ? json.data : [],
+          pagination: json?.pagination || {
+            total: Array.isArray(json?.data) ? json.data.length : 0,
+            page: params?.page || 1,
+            limit: params?.limit || 20,
+            totalPages: 1,
+          },
+          counts: json?.counts,
+        };
       }
     } catch (err) {
-      console.warn('[adminApi] getKycSubmissions error:', err);
+      console.warn('[adminApi] getUsersPaginated error:', err);
     }
-    return [];
+    return {
+      data: [],
+      pagination: { total: 0, page: params?.page || 1, limit: params?.limit || 20, totalPages: 1 },
+    };
   },
 
-  async updateKycStatus(userId: string, status: KycStatus, rejectionReason?: string): Promise<{ success: boolean; message: string }> {
-    try {
-      const res = await fetch(`${API_BASE}/v1/admin/kyc/update-status`, {
-        method: 'PUT',
-        headers: getAuthHeaders(),
-        body: JSON.stringify({ userId, user_id: userId, status, rejectionReason, reason: rejectionReason }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        return { success: true, message: data.message || `KYC updated to ${status}` };
-      }
-      return { success: false, message: data.message || 'Failed to update KYC status' };
-    } catch (err: any) {
-      return { success: false, message: err?.message || 'Network error updating KYC' };
-    }
-  },
-
-  // 3. User Directory & Restriction
   async getUsers(searchQuery?: string): Promise<UserAccount[]> {
-    try {
-      const q = searchQuery ? `?search=${encodeURIComponent(searchQuery)}` : '';
-      const res = await fetch(`${API_BASE}/v1/admin/users${q}`, {
-        headers: getAuthHeaders(),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        if (Array.isArray(json?.data)) return json.data;
-      }
-    } catch (err) {
-      console.warn('[adminApi] getUsers error:', err);
-    }
-    return [];
+    const res = await this.getUsersPaginated({ search: searchQuery, page: 1, limit: 100 });
+    return res.data;
   },
 
   async toggleUserBlock(userId: string, isBlocked: boolean, reason?: string): Promise<{ success: boolean; message: string }> {
@@ -363,20 +478,83 @@ export const adminApi = {
     }
   },
 
-  // 4. Cross-Platform Transaction Ledger
-  async getTransactions(): Promise<TransactionItem[]> {
+  async deleteUser(userId: string, reason?: string): Promise<{ success: boolean; message: string }> {
     try {
-      const res = await fetch(`${API_BASE}/v1/admin/transactions`, {
+      const res = await fetch(`${API_BASE}/v1/admin/users/${userId}`, {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.status !== false) {
+        return { success: true, message: data.message || 'User account deleted.' };
+      }
+      return { success: false, message: data?.message || 'Failed to delete user account.' };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Network error deleting user.' };
+    }
+  },
+
+  // 4. Cross-Platform Transaction Ledger & Metrics
+  async getTransactionsPaginated(params?: {
+    page?: number;
+    limit?: number;
+    type?: string;
+    status?: string;
+    device?: string;
+    search?: string;
+  }): Promise<{ data: TransactionItem[]; pagination: PaginationMeta }> {
+    try {
+      const qs = new URLSearchParams();
+      if (params?.type && params.type !== 'ALL') qs.set('type', params.type);
+      if (params?.status && params.status !== 'ALL') qs.set('status', params.status);
+      if (params?.device && params.device !== 'ALL') qs.set('device', params.device);
+      if (params?.search?.trim()) qs.set('search', params.search.trim());
+      qs.set('page', String(params?.page || 1));
+      qs.set('limit', String(params?.limit || 20));
+
+      const res = await fetch(`${API_BASE}/v1/admin/transactions?${qs.toString()}`, {
         headers: getAuthHeaders(),
       });
       if (res.ok) {
         const json = await res.json();
-        if (Array.isArray(json?.data)) return json.data;
+        return {
+          data: Array.isArray(json?.data) ? json.data : [],
+          pagination: json?.pagination || {
+            total: Array.isArray(json?.data) ? json.data.length : 0,
+            page: params?.page || 1,
+            limit: params?.limit || 20,
+            totalPages: 1,
+          },
+        };
       }
     } catch (err) {
-      console.warn('[adminApi] getTransactions error:', err);
+      console.warn('[adminApi] getTransactionsPaginated error:', err);
     }
-    return [];
+    return {
+      data: [],
+      pagination: { total: 0, page: params?.page || 1, limit: params?.limit || 20, totalPages: 1 },
+    };
+  },
+
+  async getTransactions(): Promise<TransactionItem[]> {
+    const res = await this.getTransactionsPaginated({ page: 1, limit: 100 });
+    return res.data;
+  },
+
+  async getTransactionMetrics(range: '24h' | '7d' | '30d' | 'all' = '30d'): Promise<TransactionMetricsData | null> {
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/transactions/metrics?range=${range}`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) return json.data;
+      }
+    } catch (err) {
+      console.warn('[adminApi] getTransactionMetrics error:', err);
+    }
+    return null;
   },
 
   async getTransaction(reference: string): Promise<TransactionItem | null> {
@@ -427,7 +605,7 @@ export const adminApi = {
             unverifiedUsers: Number(d.unverifiedUsers ?? d.unverified_users ?? 0),
             pendingKycUsers: Number(d.pendingKycUsers ?? 0),
             blockedUsers: Number(d.blockedUsers ?? 0),
-            mobilePushDevices: Number(d.mobilePushDevices ?? d.email_eligible_users ?? 0),
+            mobilePushDevices: Number(d.mobilePushDevices ?? 0),
           };
         }
       }
@@ -483,6 +661,46 @@ export const adminApi = {
     } catch (err: any) {
       return { success: false, message: err?.message || 'Network error triggering broadcast' };
     }
+  },
+
+  async sendUserPush(payload: {
+    userId: string;
+    title: string;
+    body: string;
+    deepLink?: string;
+  }): Promise<{ success: boolean; message: string; data?: any }> {
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/notifications/send-user`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      return {
+        success: Boolean(res.ok && data.status !== false),
+        message: data.message || (res.ok ? 'Push notification sent' : 'Failed to send push notification'),
+        data: data.data,
+      };
+    } catch (err: any) {
+      return { success: false, message: err?.message || 'Network error sending push notification' };
+    }
+  },
+
+  async getPushHistory(limit = 30): Promise<PushCampaignLogItem[]> {
+    try {
+      const res = await fetch(`${API_BASE}/v1/admin/notifications/history?limit=${limit}`, {
+        headers: getAuthHeaders(),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (Array.isArray(json?.data)) {
+          return json.data;
+        }
+      }
+    } catch (err) {
+      console.warn('[adminApi] getPushHistory error:', err);
+    }
+    return [];
   },
 
   async triggerKycReminder(): Promise<{ success: boolean; message: string }> {

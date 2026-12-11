@@ -37,6 +37,7 @@ import {
   AppConfigSettings 
 } from '@/types/admin';
 import { adminApi } from '@/lib/api';
+import TablePagination from '@/components/common/TablePagination';
 
 interface SettingsViewProps {
   admin: AdminUser | null;
@@ -94,6 +95,35 @@ export default function SettingsView({
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [ipWhitelistEnforced, setIpWhitelistEnforced] = useState(false);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [reset2faPassword, setReset2faPassword] = useState('');
+  const [isResetting2fa, setIsResetting2fa] = useState(false);
+  const [reset2faError, setReset2faError] = useState<string | null>(null);
+
+  // Teams pagination
+  const [teamsPage, setTeamsPage] = useState(1);
+  const [teamsPageSize, setTeamsPageSize] = useState(10);
+  const paginatedTeamMembers = teamMembers.slice((teamsPage - 1) * teamsPageSize, teamsPage * teamsPageSize);
+
+  const handleReset2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setReset2faError(null);
+    if (!reset2faPassword.trim()) {
+      setReset2faError('Please enter your current password to confirm.');
+      return;
+    }
+    setIsResetting2fa(true);
+    try {
+      const res = await adminApi.reset2fa(reset2faPassword);
+      if (res.success) {
+        setReset2faPassword('');
+        onShowToast?.(res.message || 'Authenticator app reset. You will scan a new QR code on next sign-in.');
+      } else {
+        setReset2faError(res.error || 'Failed to reset authenticator app.');
+      }
+    } finally {
+      setIsResetting2fa(false);
+    }
+  };
 
   // Teams Invite Modal States
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -792,26 +822,97 @@ export default function SettingsView({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTwoFactorEnabled(!twoFactorEnabled);
-                    onShowToast?.(`2FA ${!twoFactorEnabled ? 'enabled' : 'disabled'}`);
-                  }}
+                <span
                   style={{
                     padding: '6px 14px',
                     borderRadius: 'var(--r-full)',
                     fontSize: 12,
                     fontWeight: 700,
-                    border: 'none',
-                    cursor: 'pointer',
-                    background: twoFactorEnabled ? '#f0fdf4' : '#f1f5f9',
-                    color: twoFactorEnabled ? '#16a34a' : '#64748b',
+                    background: '#f0fdf4',
+                    color: '#16a34a',
+                    border: '1px solid #bbf7d0',
                   }}
                 >
-                  {twoFactorEnabled ? '✓ Enabled' : 'Disabled'}
-                </button>
+                  ✓ Mandatory &amp; Active
+                </span>
               </div>
+
+              {/* Reset Authenticator App (Re-enroll TOTP) */}
+              <form
+                onSubmit={handleReset2fa}
+                style={{
+                  padding: '16px 18px',
+                  borderRadius: 'var(--r-md)',
+                  background: '#ffffff',
+                  border: '1px solid #e2e8f0',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 12,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                      Reset Authenticator App Device
+                    </div>
+                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                      Lost your phone or switching authenticator apps? Confirm your password to reset your TOTP secret and scan a fresh QR code on next login.
+                    </div>
+                  </div>
+                </div>
+
+                {reset2faError && (
+                  <div
+                    style={{
+                      padding: '8px 12px',
+                      borderRadius: 6,
+                      background: '#fef2f2',
+                      border: '1px solid #fecaca',
+                      color: '#b91c1c',
+                      fontSize: 12,
+                    }}
+                  >
+                    {reset2faError}
+                  </div>
+                )}
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <input
+                    type="password"
+                    placeholder="Enter current password to confirm reset"
+                    value={reset2faPassword}
+                    onChange={(e) => setReset2faPassword(e.target.value)}
+                    style={{
+                      flex: 1,
+                      minWidth: 220,
+                      padding: '8px 12px',
+                      borderRadius: 'var(--r-md)',
+                      border: '1px solid #e2e8f0',
+                      fontSize: 13,
+                      background: '#f8fafc',
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    disabled={isResetting2fa}
+                    className="btn-outline"
+                    style={{
+                      padding: '8px 14px',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      color: '#dc2626',
+                      borderColor: '#fecaca',
+                      background: '#fef2f2',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 6,
+                    }}
+                  >
+                    <RefreshCw size={13} />
+                    <span>{isResetting2fa ? 'Resetting...' : 'Reset Authenticator'}</span>
+                  </button>
+                </div>
+              </form>
 
               <div
                 style={{
@@ -926,7 +1027,7 @@ export default function SettingsView({
                       </td>
                     </tr>
                   ) : (
-                    teamMembers.map((member) => (
+                    paginatedTeamMembers.map((member) => (
                       <tr key={member.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                         {/* Name & Email */}
                         <td style={{ padding: '14px 18px' }}>
@@ -1099,6 +1200,16 @@ export default function SettingsView({
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              currentPage={teamsPage}
+              totalItems={teamMembers.length}
+              pageSize={teamsPageSize}
+              onPageChange={setTeamsPage}
+              onPageSizeChange={(size) => {
+                setTeamsPageSize(size);
+                setTeamsPage(1);
+              }}
+            />
           </div>
         </div>
       )}

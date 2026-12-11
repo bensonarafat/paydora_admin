@@ -12,6 +12,7 @@ import {
   Calendar
 } from 'lucide-react';
 import { CardWishlistItem, WealthWishlistItem, WishlistSubTab } from '@/types/admin';
+import TablePagination from '@/components/common/TablePagination';
 
 interface WishlistManagementViewProps {
   activeSubTab?: WishlistSubTab;
@@ -34,12 +35,18 @@ export default function WishlistManagementView({
 }: WishlistManagementViewProps) {
   const [localSubTab, setLocalSubTab] = useState<WishlistSubTab>(activeSubTab);
   const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   useEffect(() => {
     if (activeSubTab) {
       setLocalSubTab(activeSubTab);
     }
   }, [activeSubTab]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [localSubTab, searchQuery, pageSize]);
 
   const handleTabSwitch = (tab: WishlistSubTab) => {
     setLocalSubTab(tab);
@@ -72,6 +79,8 @@ export default function WishlistManagementView({
       (item.email && item.email.toLowerCase().includes(q))
     );
   });
+
+  const paginatedList = filteredList.slice((page - 1) * pageSize, page * pageSize);
 
   const handleExportCsv = () => {
     if (filteredList.length === 0) {
@@ -281,7 +290,7 @@ export default function WishlistManagementView({
                   </td>
                 </tr>
               ) : (
-                filteredList.map((item) => (
+                paginatedList.map((item) => (
                   <tr 
                     key={item.id} 
                     style={{ 
@@ -360,6 +369,17 @@ export default function WishlistManagementView({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          currentPage={page}
+          totalItems={filteredList.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+          isLoading={isLoading}
+        />
       </div>
     </div>
   );

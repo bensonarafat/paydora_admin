@@ -21,10 +21,13 @@ import {
   Phone,
   Mail,
   Calendar,
-  Building
+  Building,
+  Bell,
+  Trash2
 } from 'lucide-react';
 import { UserAccount, KycReviewItem, TransactionItem, formatKycStatus, formatTransactionType, formatTransactionStatus } from '@/types/admin';
 import { AdminTab } from '@/components/layout/AdminSidebar';
+import { adminApi } from '@/lib/api';
 
 interface UserDetailsViewProps {
   user: UserAccount;
@@ -32,6 +35,7 @@ interface UserDetailsViewProps {
   transactions: TransactionItem[];
   onBack: () => void;
   onToggleBlock: (userId: string, isBlocked: boolean, reason?: string) => Promise<void>;
+  onDeleteUser?: (userId: string, reason?: string) => Promise<void>;
   onNavigateTab: (tab: AdminTab) => void;
   onSelectTransaction?: (tx: TransactionItem) => void;
   onSelectKyc?: (kyc: KycReviewItem) => void;
@@ -43,6 +47,7 @@ export default function UserDetailsView({
   transactions,
   onBack,
   onToggleBlock,
+  onDeleteUser,
   onNavigateTab,
   onSelectTransaction,
   onSelectKyc,
@@ -50,8 +55,16 @@ export default function UserDetailsView({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showBlockModal, setShowBlockModal] = useState(false);
   const [blockReason, setBlockReason] = useState('Suspicious high-velocity transfer activity.');
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteReason, setDeleteReason] = useState('Account deleted by administrator.');
   const [isUpdating, setIsUpdating] = useState(false);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [showPushModal, setShowPushModal] = useState(false);
+  const [pushTitle, setPushTitle] = useState('');
+  const [pushBody, setPushBody] = useState('');
+  const [pushDeepLink, setPushDeepLink] = useState('/home');
+  const [isSendingPush, setIsSendingPush] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
 
   const copyToClipboard = (text: string, label: string) => {
     navigator.clipboard.writeText(text);
@@ -75,6 +88,39 @@ export default function UserDetailsView({
     setIsUpdating(true);
     await onToggleBlock(user.id, false);
     setIsUpdating(false);
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!onDeleteUser) return;
+    setIsUpdating(true);
+    await onDeleteUser(user.id, deleteReason);
+    setIsUpdating(false);
+    setShowDeleteModal(false);
+    onBack();
+  };
+
+  const handleSendDirectPush = async () => {
+    if (!pushTitle.trim() || !pushBody.trim()) {
+      setPushError('Please provide both a notification title and message.');
+      return;
+    }
+    setPushError(null);
+    setIsSendingPush(true);
+    const res = await adminApi.sendUserPush({
+      userId: user.id,
+      title: pushTitle.trim(),
+      body: pushBody.trim(),
+      deepLink: pushDeepLink,
+    });
+    setIsSendingPush(false);
+    if (res.success) {
+      setShowPushModal(false);
+      setPushTitle('');
+      setPushBody('');
+      showNotice(res.message);
+    } else {
+      setPushError(res.message || 'Failed to send push notification.');
+    }
   };
 
   const formatDate = (isoStr: string) => {
@@ -150,28 +196,56 @@ export default function UserDetailsView({
           <span>Back to users</span>
         </button>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          {user.is_blocked ? (
-            <button
-              onClick={handleUnblock}
-              disabled={isUpdating}
-              className="btn-success"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-            >
-              <Unlock size={15} />
-              <span>{isUpdating ? 'Unblocking...' : 'Resolve & unblock account'}</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => setShowBlockModal(true)}
-              disabled={isUpdating}
-              className="btn-danger"
-              style={{ fontSize: 13, padding: '8px 18px' }}
-            >
-              <Lock size={15} />
-              <span>Restrict & block account</span>
-            </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          {!(user.is_deleted || user.status === 'deleted') && (
+            <>
+              {user.is_blocked ? (
+                <button
+                  onClick={handleUnblock}
+                  disabled={isUpdating}
+                  className="btn-success"
+                  style={{ fontSize: 13, padding: '8px 18px' }}
+                >
+                  <Unlock size={15} />
+                  <span>{isUpdating ? 'Unblocking...' : 'Resolve & unblock account'}</span>
+                </button>
+              ) : (
+                <button
+                  onClick={() => setShowBlockModal(true)}
+                  disabled={isUpdating}
+                  className="btn-outline"
+                  style={{ fontSize: 13, padding: '8px 16px', color: '#b45309', borderColor: '#fde68a' }}
+                >
+                  <Lock size={15} />
+                  <span>Restrict &amp; block account</span>
+                </button>
+              )}
+
+              {onDeleteUser && (
+                <button
+                  onClick={() => setShowDeleteModal(true)}
+                  disabled={isUpdating}
+                  className="btn-danger"
+                  style={{ fontSize: 13, padding: '8px 16px' }}
+                >
+                  <Trash2 size={15} />
+                  <span>Delete user</span>
+                </button>
+              )}
+            </>
           )}
+
+          <button
+            onClick={() => {
+              setPushError(null);
+              setShowPushModal(true);
+            }}
+            className="btn-primary"
+            style={{ fontSize: 13, padding: '8px 16px' }}
+          >
+            <Bell size={15} />
+            <span>Send push notification</span>
+          </button>
 
           <button
             onClick={() => onNavigateTab('whatsapp')}
@@ -496,6 +570,18 @@ export default function UserDetailsView({
               </button>
 
               <button
+                onClick={() => {
+                  setPushError(null);
+                  setShowPushModal(true);
+                }}
+                className="btn-outline"
+                style={{ fontSize: 12.5, justifyContent: 'center', padding: '10px 14px' }}
+              >
+                <Bell size={14} />
+                <span>Send push notification</span>
+              </button>
+
+              <button
                 onClick={() => onNavigateTab('broadcast')}
                 className="btn-outline"
                 style={{ fontSize: 12.5, justifyContent: 'center', padding: '10px 14px' }}
@@ -720,6 +806,180 @@ export default function UserDetailsView({
                 style={{ fontSize: 13 }}
               >
                 {isUpdating ? 'Restricting...' : 'Confirm account restriction'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Direct Push Notification Modal */}
+      {showPushModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: 20,
+          }}
+        >
+          <div
+            className="animate-fade-in card-standard"
+            style={{ width: '100%', maxWidth: 460, padding: 24 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <Bell size={18} color="var(--primary)" />
+              <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                Send push notification
+              </h3>
+            </div>
+            <p style={{ fontSize: 13, color: '#64748b', margin: '4px 0 16px 0' }}>
+              Deliver an instant mobile push &amp; in-app notification to {user.first_name} {user.last_name} ({user.email}).
+            </p>
+
+            {pushError && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: '8px 12px',
+                  borderRadius: 6,
+                  background: '#fef2f2',
+                  border: '1px solid #fecaca',
+                  color: '#b91c1c',
+                  fontSize: 12,
+                }}
+              >
+                {pushError}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: '#0f172a' }}>Title</label>
+                  <span style={{ fontSize: 11, color: '#64748b' }}>{pushTitle.length} / 65</span>
+                </div>
+                <input
+                  type="text"
+                  maxLength={65}
+                  placeholder="e.g. Account Update"
+                  value={pushTitle}
+                  onChange={(e) => setPushTitle(e.target.value)}
+                  style={{ width: '100%' }}
+                />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <label style={{ fontSize: 12, fontWeight: 600, color: '#0f172a' }}>Message</label>
+                  <span style={{ fontSize: 11, color: '#64748b' }}>{pushBody.length} / 240</span>
+                </div>
+                <textarea
+                  rows={3}
+                  maxLength={240}
+                  placeholder="Write a clear message for the customer's device..."
+                  value={pushBody}
+                  onChange={(e) => setPushBody(e.target.value)}
+                  style={{ width: '100%', lineHeight: 1.5, resize: 'vertical' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ fontSize: 12, fontWeight: 600, color: '#0f172a', display: 'block', marginBottom: 4 }}>
+                  Open screen on tap
+                </label>
+                <select
+                  value={pushDeepLink}
+                  onChange={(e) => setPushDeepLink(e.target.value)}
+                  style={{ width: '100%' }}
+                >
+                  <option value="/home">Home dashboard (/home)</option>
+                  <option value="/transactions">Transaction history (/transactions)</option>
+                  <option value="/send">Send money (/send)</option>
+                  <option value="/bills">Bill payments (/bills)</option>
+                  <option value="/kyc">KYC verification (/kyc)</option>
+                  <option value="/notifications">Notification inbox (/notifications)</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18 }}>
+              <button
+                onClick={() => setShowPushModal(false)}
+                disabled={isSendingPush}
+                className="btn-outline"
+                style={{ fontSize: 13 }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSendDirectPush}
+                disabled={isSendingPush}
+                className="btn-primary"
+                style={{ fontSize: 13 }}
+              >
+                <Send size={14} />
+                <span>{isSendingPush ? 'Sending...' : 'Send notification'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete User Confirmation Modal */}
+      {showDeleteModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.45)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 100,
+            padding: 20,
+          }}
+        >
+          <div className="animate-fade-in card-standard" style={{ width: '100%', maxWidth: 440, padding: 24 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+              <AlertTriangle size={20} color="#dc2626" />
+              <h3 style={{ fontSize: 16, fontWeight: 700, color: '#0f172a', margin: 0 }}>
+                Delete User Account
+              </h3>
+            </div>
+            <p style={{ fontSize: 13, color: '#475569', lineHeight: 1.5, margin: '0 0 14px' }}>
+              Are you sure you want to delete <strong>{user.email}</strong>? Their account will be marked deleted, all active sessions revoked immediately, and virtual accounts &amp; push tokens deactivated. Transaction records remain preserved for audit compliance.
+            </p>
+            <textarea
+              rows={2}
+              value={deleteReason}
+              onChange={(e) => setDeleteReason(e.target.value)}
+              placeholder="Reason for deletion..."
+              style={{ width: '100%', fontSize: 13, marginBottom: 16 }}
+            />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(false)}
+                disabled={isUpdating}
+                className="btn-outline"
+                style={{ fontSize: 13 }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteConfirm}
+                disabled={isUpdating}
+                className="btn-danger"
+                style={{ fontSize: 13 }}
+              >
+                {isUpdating ? 'Deleting...' : 'Confirm Delete'}
               </button>
             </div>
           </div>

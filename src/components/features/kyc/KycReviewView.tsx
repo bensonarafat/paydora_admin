@@ -1,70 +1,131 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   ShieldCheck,
   Search,
-  CheckCircle,
-  XCircle,
-  AlertCircle,
-  Clock,
-  X,
-  Phone,
-  Mail,
-  Calendar
+  Eye,
+  RefreshCw,
 } from 'lucide-react';
-import { KycReviewItem, KycStatus, formatKycStatus } from '@/types/admin';
+import { KycReviewItem, KycStatus, PaginationMeta, formatKycStatus } from '@/types/admin';
+import { adminApi } from '@/lib/api';
+import TablePagination from '@/components/common/TablePagination';
 
 interface KycReviewViewProps {
-  items: KycReviewItem[];
-  onUpdateStatus: (userId: string, status: KycStatus, reason?: string) => Promise<void>;
-  isLoading: boolean;
+  items?: KycReviewItem[];
+  isLoading?: boolean;
   onSelectItem?: (item: KycReviewItem) => void;
 }
 
-export default function KycReviewView({ items, onUpdateStatus, isLoading, onSelectItem }: KycReviewViewProps) {
+export default function KycReviewView({ onSelectItem }: KycReviewViewProps) {
   const [filter, setFilter] = useState<KycStatus | 'ALL'>('ALL');
   const [search, setSearch] = useState('');
-  const [selectedItem, setSelectedItem] = useState<KycReviewItem | null>(null);
-  const [rejectReason, setRejectReason] = useState('BVN name mismatch with registered account names.');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const filteredItems = items.filter((item) => {
-    const matchesFilter = filter === 'ALL' || item.status === filter;
-    const matchesSearch =
-      item.full_name.toLowerCase().includes(search.toLowerCase()) ||
-      item.email.toLowerCase().includes(search.toLowerCase()) ||
-      (item.bvn && item.bvn.includes(search)) ||
-      item.phone.includes(search);
-    return matchesFilter && matchesSearch;
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [items, setItems] = useState<KycReviewItem[]>([]);
+  const [pagination, setPagination] = useState<PaginationMeta>({
+    total: 0,
+    page: 1,
+    limit: 20,
+    totalPages: 1,
   });
+  const [counts, setCounts] = useState({
+    all: 0,
+    pending: 0,
+    under_review: 0,
+    verified: 0,
+    rejected: 0,
+  });
+  const [loading, setLoading] = useState(true);
 
-  const handleApprove = async () => {
-    if (!selectedItem) return;
-    setIsSubmitting(true);
-    await onUpdateStatus(selectedItem.user_id, 'verified');
-    setIsSubmitting(false);
-    setSelectedItem(null);
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
+
+  const fetchSubmissions = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await adminApi.getKycSubmissionsPaginated({
+        status: filter,
+        search: debouncedSearch,
+        page,
+        limit: pageSize,
+      });
+      setItems(res.data);
+      setPagination(res.pagination);
+      if (res.counts) {
+        setCounts(res.counts);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [filter, debouncedSearch, page, pageSize]);
+
+  useEffect(() => {
+    fetchSubmissions();
+  }, [fetchSubmissions]);
+
+  const formatDate = (iso: string) => {
+    try {
+      return new Date(iso).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch {
+      return iso;
+    }
   };
 
-  const handleReject = async () => {
-    if (!selectedItem) return;
-    setIsSubmitting(true);
-    await onUpdateStatus(selectedItem.user_id, 'rejected', rejectReason);
-    setIsSubmitting(false);
-    setSelectedItem(null);
-  };
-
-  const handleMarkReview = async () => {
-    if (!selectedItem) return;
-    setIsSubmitting(true);
-    await onUpdateStatus(selectedItem.user_id, 'under_review');
-    setIsSubmitting(false);
-    setSelectedItem(null);
+  const getTabCount = (st: KycStatus | 'ALL'): number => {
+    if (st === 'ALL') return counts.all;
+    if (st === 'pending') return counts.pending;
+    if (st === 'under_review') return counts.under_review;
+    if (st === 'verified') return counts.verified;
+    if (st === 'rejected') return counts.rejected;
+    return 0;
   };
 
   return (
     <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {/* Read-only Info Banner */}
+      <div
+        className="card-standard"
+        style={{
+          padding: '12px 18px',
+          background: '#f8fafc',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 13, color: '#475569' }}>
+          <ShieldCheck size={16} color="#2563eb" />
+          <span>
+            KYC verification is processed automatically. This view displays all submitted KYC records in <strong>read-only</strong> mode.
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={fetchSubmissions}
+          disabled={loading}
+          className="btn-outline"
+          style={{ fontSize: 12.5, padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: 6 }}
+        >
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+          <span>Refresh</span>
+        </button>
+      </div>
+
       {/* Top Filter Bar */}
       <div
         className="card-standard"
@@ -77,15 +138,17 @@ export default function KycReviewView({ items, onUpdateStatus, isLoading, onSele
           gap: 16,
         }}
       >
-        {/* Status Filters */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           {(['ALL', 'pending', 'under_review', 'verified', 'rejected'] as (KycStatus | 'ALL')[]).map((st) => {
             const isActive = filter === st;
-            const count = st === 'ALL' ? items.length : items.filter((i) => i.status === st).length;
             return (
               <button
                 key={st}
-                onClick={() => setFilter(st)}
+                type="button"
+                onClick={() => {
+                  setFilter(st);
+                  setPage(1);
+                }}
                 style={{
                   padding: '7px 14px',
                   borderRadius: 'var(--r-full)',
@@ -101,7 +164,7 @@ export default function KycReviewView({ items, onUpdateStatus, isLoading, onSele
                   transition: 'all var(--transition)',
                 }}
               >
-                <span>{st === 'ALL' ? 'All' : formatKycStatus(st)}</span>
+                <span>{st === 'ALL' ? 'All submissions' : formatKycStatus(st)}</span>
                 <span
                   style={{
                     fontSize: 11,
@@ -110,383 +173,154 @@ export default function KycReviewView({ items, onUpdateStatus, isLoading, onSele
                     borderRadius: 10,
                   }}
                 >
-                  {count}
+                  {getTabCount(st)}
                 </span>
               </button>
             );
           })}
         </div>
 
-        {/* Search */}
-        <div style={{ position: 'relative', width: 260 }}>
+        <div style={{ position: 'relative', width: 280 }}>
           <Search
             size={14}
-            style={{
-              position: 'absolute',
-              left: 12,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: '#94a3b8',
-            }}
+            style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }}
           />
           <input
             type="text"
-            placeholder="Search name, BVN, email..."
+            placeholder="Search name, email, phone..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            style={{ width: '100%', paddingLeft: 34, fontSize: 13 }}
+            style={{ width: '100%', height: 38, paddingLeft: 34, fontSize: 13 }}
           />
         </div>
       </div>
 
-      {/* Main Review Table Card */}
+      {/* Submissions Table */}
       <div className="card-standard" style={{ padding: 0, overflow: 'hidden' }}>
         <div style={{ overflowX: 'auto' }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
+          <table className="table-modern" style={{ width: '100%', borderCollapse: 'collapse' }}>
             <thead>
-              <tr
-                style={{
-                  background: '#f8fafc',
-                  borderBottom: '1px solid var(--border)',
-                  color: '#64748b',
-                  fontSize: 12,
-                  fontWeight: 500,
-                }}
-              >
-                <th style={{ padding: '14px 20px' }}>Applicant</th>
-                <th style={{ padding: '14px 20px' }}>BVN / NIN</th>
-                <th style={{ padding: '14px 20px' }}>Date of Birth</th>
-                <th style={{ padding: '14px 20px' }}>Status</th>
-                <th style={{ padding: '14px 20px' }}>Submitted</th>
-                <th style={{ padding: '14px 20px', textAlign: 'right' }}>Action</th>
+              <tr>
+                <th>Applicant</th>
+                <th>Contact</th>
+                <th>BVN / Document</th>
+                <th>Virtual Account</th>
+                <th>Status</th>
+                <th>Submitted</th>
+                <th style={{ textAlign: 'right' }}>Details</th>
               </tr>
             </thead>
             <tbody>
-              {filteredItems.map((item) => (
-                <tr
-                  key={item.id}
-                  style={{
-                    borderBottom: '1px solid #f1f5f9',
-                    cursor: 'pointer',
-                    transition: 'background var(--transition)',
-                  }}
-                  onClick={() => {
-                    if (onSelectItem) {
-                      onSelectItem(item);
-                    } else {
-                      setSelectedItem(item);
-                    }
-                  }}
-                  onMouseEnter={(e) => (e.currentTarget.style.background = '#f8fafc')}
-                  onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
-                >
-                  <td style={{ padding: '14px 20px' }}>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{item.full_name}</div>
-                    <div style={{ fontSize: 12, color: '#64748b' }}>
-                      {item.email} &bull; {item.phone}
-                    </div>
-                  </td>
-                  <td style={{ padding: '14px 20px', fontFamily: 'monospace' }}>
-                    <div style={{ color: '#0f172a', fontWeight: 500 }}>BVN: {item.bvn || 'Not provided'}</div>
-                    {item.nin && <div style={{ fontSize: 11, color: '#64748b' }}>NIN: {item.nin}</div>}
-                  </td>
-                  <td style={{ padding: '14px 20px', color: '#475569' }}>
-                    {item.dob || '—'}
-                  </td>
-                  <td style={{ padding: '14px 20px' }}>
-                    <span
-                      className={`badge ${item.status === 'verified'
-                          ? 'badge-verified'
-                          : item.status === 'rejected'
-                            ? 'badge-danger'
-                            : 'badge-pending'
-                        }`}
-                    >
-                      {formatKycStatus(item.status)}
-                    </span>
-                  </td>
-                  <td style={{ padding: '14px 20px', color: '#64748b', fontSize: 12 }}>
-                    {new Date(item.submitted_at).toLocaleDateString()}
-                  </td>
-                  <td style={{ padding: '14px 20px', textAlign: 'right' }}>
-                    <button
-                      className="btn-outline"
-                      style={{ padding: '6px 14px', fontSize: 12 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (onSelectItem) {
-                          onSelectItem(item);
-                        } else {
-                          setSelectedItem(item);
-                        }
-                      }}
-                    >
-                      View details ➜
-                    </button>
+              {loading ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 40, color: '#64748b' }}>
+                    Loading KYC submissions...
                   </td>
                 </tr>
-              ))}
+              ) : items.length === 0 ? (
+                <tr>
+                  <td colSpan={7} style={{ textAlign: 'center', padding: 48, color: '#64748b' }}>
+                    No KYC submissions match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                items.map((item) => (
+                  <tr
+                    key={item.id}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => onSelectItem?.(item)}
+                  >
+                    <td>
+                      <div style={{ fontWeight: 600, color: '#0f172a', fontSize: 13.5 }}>{item.full_name}</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>Tier {item.tier}</div>
+                    </td>
+                    <td>
+                      <div style={{ fontSize: 13, color: '#334155' }}>{item.email || '—'}</div>
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.phone || '—'}</div>
+                    </td>
+                    <td>
+                      <div style={{ fontFamily: 'monospace', fontSize: 13, color: '#0f172a' }}>
+                        {item.bvn || '—'}
+                      </div>
+                      <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.id_document_type || 'BVN'}</div>
+                    </td>
+                    <td>
+                      {item.virtual_account_number ? (
+                        <div>
+                          <div style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
+                            {item.virtual_account_number}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: '#64748b' }}>{item.virtual_account_bank || 'Bank'}</div>
+                        </div>
+                      ) : (
+                        <span style={{ fontSize: 12, color: '#94a3b8' }}>Not provisioned</span>
+                      )}
+                    </td>
+                    <td>
+                      <span
+                        className={`badge ${
+                          item.status === 'verified'
+                            ? 'badge-verified'
+                            : item.status === 'rejected'
+                              ? 'badge-danger'
+                              : 'badge-pending'
+                        }`}
+                      >
+                        {formatKycStatus(item.status)}
+                      </span>
+                      {item.rejection_reason && (
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: '#dc2626',
+                            marginTop: 4,
+                            maxWidth: 200,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                          title={item.rejection_reason}
+                        >
+                          {item.rejection_reason}
+                        </div>
+                      )}
+                    </td>
+                    <td style={{ fontSize: 12.5, color: '#64748b', whiteSpace: 'nowrap' }}>
+                      {formatDate(item.submitted_at)}
+                    </td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button
+                        type="button"
+                        className="btn-outline"
+                        style={{ fontSize: 12, padding: '6px 12px', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelectItem?.(item);
+                        }}
+                      >
+                        <Eye size={13} />
+                        <span>View</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
-      </div>
 
-      {/* Review Modal */}
-      {selectedItem && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.45)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 100,
-            padding: 20,
+        <TablePagination
+          currentPage={pagination.page}
+          totalItems={pagination.total}
+          pageSize={pageSize}
+          isLoading={loading}
+          onPageChange={(nextPage) => setPage(nextPage)}
+          onPageSizeChange={(nextSize) => {
+            setPageSize(nextSize);
+            setPage(1);
           }}
-          onClick={() => setSelectedItem(null)}
-        >
-          <div
-            className="animate-fade-in"
-            style={{
-              width: '100%',
-              maxWidth: 580,
-              background: '#ffffff',
-              borderRadius: 'var(--r-lg)',
-              border: 'none',
-              boxShadow: 'none',
-              padding: '28px',
-              position: 'relative',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-              <div>
-                <span className="badge badge-info" style={{ marginBottom: 6 }}>
-                  KYC Compliance Review
-                </span>
-                <h2 style={{ fontSize: 20, fontWeight: 700, color: '#0f172a', margin: 0 }}>
-                  {selectedItem.full_name}
-                </h2>
-                <p style={{ fontSize: 13, color: '#64748b', margin: '4px 0 0 0' }}>
-                  User ID: {selectedItem.user_id}
-                </p>
-              </div>
-              <button
-                onClick={() => setSelectedItem(null)}
-                style={{ padding: 6, borderRadius: '50%', color: '#64748b', background: '#f8fafc' }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Applicant Metadata Grid */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: 14,
-                marginTop: 20,
-                padding: '16px',
-                borderRadius: 'var(--r-md)',
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-              }}
-            >
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  Bank Verification Number (BVN)
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: '#0f172a', marginTop: 2, fontFamily: 'monospace' }}>
-                  {selectedItem.bvn || 'Not Submitted'}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  National Identity (NIN)
-                </div>
-                <div style={{ fontSize: 14, fontWeight: 600, color: '#0f172a', marginTop: 2, fontFamily: 'monospace' }}>
-                  {selectedItem.nin || 'Not Submitted'}
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  Phone & delivery channel
-                </div>
-                <div style={{ fontSize: 13, color: '#0f172a', marginTop: 2 }}>
-                  {selectedItem.phone} ({selectedItem.channel || 'SMS'})
-                </div>
-              </div>
-
-              <div>
-                <div style={{ fontSize: 11.5, color: '#64748b' }}>
-                  Date of birth
-                </div>
-                <div style={{ fontSize: 13, color: '#0f172a', marginTop: 2 }}>
-                  {selectedItem.dob || '—'}
-                </div>
-              </div>
-
-              {selectedItem.virtual_account_number && (
-                <div
-                  style={{
-                    gridColumn: 'span 2',
-                    background: '#eff6ff',
-                    padding: '10px 14px',
-                    borderRadius: 'var(--r-md)',
-                    border: '1px solid #bfdbfe',
-                  }}
-                >
-                  <div style={{ fontSize: 11, fontWeight: 600, color: '#1e40af', textTransform: 'uppercase' }}>
-                    Dedicated Virtual Account (Generated)
-                  </div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#1e3a8a', marginTop: 2, fontFamily: 'monospace' }}>
-                    {selectedItem.virtual_account_bank} — {selectedItem.virtual_account_number} ({selectedItem.virtual_account_name})
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Current Status Banner */}
-            <div
-              style={{
-                marginTop: 16,
-                padding: '12px 14px',
-                borderRadius: 'var(--r-md)',
-                background:
-                  selectedItem.status === 'verified'
-                    ? 'var(--green-bg)'
-                    : selectedItem.status === 'rejected'
-                      ? 'var(--red-bg)'
-                      : selectedItem.status === 'under_review'
-                        ? '#eff6ff'
-                        : 'var(--yellow-bg)',
-                border: `1px solid ${
-                  selectedItem.status === 'verified'
-                    ? '#bbf7d0'
-                    : selectedItem.status === 'rejected'
-                      ? '#fecaca'
-                      : selectedItem.status === 'under_review'
-                        ? '#bfdbfe'
-                        : '#fde68a'
-                }`,
-              }}
-            >
-              <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>
-                Current Status: {formatKycStatus(selectedItem.status).toUpperCase()}
-              </div>
-              {selectedItem.status === 'pending' && (
-                <div style={{ fontSize: 12, color: '#854d0e', marginTop: 4 }}>
-                  New submission awaiting compliance review. Click &quot;Process BVN & Create Account&quot; to verify and provision virtual account.
-                </div>
-              )}
-              {selectedItem.status === 'under_review' && (
-                <div style={{ fontSize: 12, color: '#1e40af', marginTop: 4 }}>
-                  Virtual account has been successfully provisioned. Ready for final approval.
-                </div>
-              )}
-              {selectedItem.rejection_reason && (
-                <div style={{ fontSize: 12, color: 'var(--red)', marginTop: 4 }}>
-                  <strong>Prior Rejection Reason:</strong> {selectedItem.rejection_reason}
-                </div>
-              )}
-            </div>
-
-            {/* Decision Section */}
-            <div style={{ marginTop: 20 }}>
-              <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 8 }}>
-                Compliance Decision
-              </div>
-
-              {selectedItem.status !== 'verified' && (
-                <div style={{ marginBottom: 14 }}>
-                  <label style={{ fontSize: 12, color: '#64748b', display: 'block', marginBottom: 6 }}>
-                    Rejection Reason (if rejecting):
-                  </label>
-                  <select
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    style={{ width: '100%', marginBottom: 8 }}
-                  >
-                    <option value="BVN name mismatch with registered account names.">
-                      BVN name mismatch with registered account names
-                    </option>
-                    <option value="Official Date of Birth does not match BVN registry.">
-                      Official Date of Birth does not match BVN registry
-                    </option>
-                    <option value="Unregistered or blocked BVN record.">
-                      Unregistered or blocked BVN record
-                    </option>
-                    <option value="Suspected fraud or multiple identity collision.">
-                      Suspected fraud or multiple identity collision
-                    </option>
-                  </select>
-                  <input
-                    type="text"
-                    placeholder="Or enter custom rejection reason..."
-                    value={rejectReason}
-                    onChange={(e) => setRejectReason(e.target.value)}
-                    style={{ width: '100%' }}
-                  />
-                </div>
-              )}
-
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
-                {selectedItem.status !== 'rejected' && selectedItem.status !== 'verified' && (
-                  <button
-                    type="button"
-                    onClick={handleReject}
-                    disabled={isSubmitting}
-                    className="btn-danger"
-                    style={{ fontSize: 13 }}
-                  >
-                    <XCircle size={15} />
-                    <span>Reject Application</span>
-                  </button>
-                )}
-
-                {selectedItem.status === 'pending' && (
-                  <button
-                    type="button"
-                    onClick={handleMarkReview}
-                    disabled={isSubmitting}
-                    className="btn-primary"
-                    style={{ fontSize: 13 }}
-                  >
-                    <Clock size={15} />
-                    <span>{isSubmitting ? 'Processing Virtual Account...' : 'Process BVN & Create Account'}</span>
-                  </button>
-                )}
-
-                {(selectedItem.status === 'under_review' || selectedItem.status === 'rejected') && (
-                  <button
-                    type="button"
-                    onClick={handleApprove}
-                    disabled={isSubmitting}
-                    className="btn-success"
-                    style={{ fontSize: 13 }}
-                  >
-                    <CheckCircle size={15} />
-                    <span>{isSubmitting ? 'Approving...' : 'Approve & Mark Verified'}</span>
-                  </button>
-                )}
-
-                {selectedItem.status === 'verified' && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--green)', fontSize: 13, fontWeight: 600 }}>
-                    <CheckCircle size={16} />
-                    <span>KYC Fully Verified & Active</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+        />
+      </div>
     </div>
   );
 }

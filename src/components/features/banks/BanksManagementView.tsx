@@ -15,6 +15,7 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { BankConfigItem, SettlementProvider } from '@/types/admin';
+import TablePagination from '@/components/common/TablePagination';
 
 interface BanksManagementViewProps {
   banks: BankConfigItem[];
@@ -39,6 +40,8 @@ export default function BanksManagementView({
   const [search, setSearch] = useState('');
   const [providerFilter, setProviderFilter] = useState<'ALL' | 'paystack' | 'squad'>('ALL');
   const [priorityFilter, setPriorityFilter] = useState<'ALL' | 'COMMON' | 'STANDARD'>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   // Popup Modal State
   const [isPopupOpen, setIsPopupOpen] = useState(false);
@@ -87,6 +90,10 @@ export default function BanksManagementView({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isPopupOpen, isSaving]);
 
+  useEffect(() => {
+    setPage(1);
+  }, [search, providerFilter, priorityFilter, pageSize]);
+
   // Filter banks
   const filtered = banks.filter((b) => {
     const q = search.toLowerCase().trim();
@@ -107,6 +114,8 @@ export default function BanksManagementView({
 
     return matchSearch && matchProvider && matchPriority;
   });
+
+  const paginatedBanks = filtered.slice((page - 1) * pageSize, page * pageSize);
 
   const paystackCount = banks.filter((b) => b.provider?.toLowerCase() === 'paystack').length;
   const squadCount = banks.filter((b) => b.provider?.toLowerCase() === 'squad').length;
@@ -413,7 +422,7 @@ export default function BanksManagementView({
                   </td>
                 </tr>
               ) : (
-                filtered.map((bank) => {
+                paginatedBanks.map((bank) => {
                   const isSquad = bank.provider?.toLowerCase() === 'squad';
 
                   return (
@@ -618,24 +627,17 @@ export default function BanksManagementView({
           </table>
         </div>
 
-        {/* Table Footer */}
-        <div
-          style={{
-            padding: '12px 20px',
-            borderTop: '1px solid var(--border)',
-            background: '#fafafa',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: 12,
-            color: '#64748b',
+        <TablePagination
+          currentPage={page}
+          totalItems={filtered.length}
+          pageSize={pageSize}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
           }}
-        >
-          <span>
-            Showing <strong>{filtered.length}</strong> of <strong>{banks.length}</strong> settlement routes
-          </span>
-          <span>Click any bank row to edit its logo, name, route code, or provider.</span>
-        </div>
+          isLoading={isLoading}
+        />
       </div>
 
       {/* Pop up Modal with Full-Screen Backdrop Overlay via Portal */}

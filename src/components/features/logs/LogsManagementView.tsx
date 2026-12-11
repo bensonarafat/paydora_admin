@@ -40,6 +40,7 @@ import {
   SmsStatus,
   EmailDeliveryStatus
 } from '@/types/admin';
+import TablePagination from '@/components/common/TablePagination';
 
 interface LogsManagementViewProps {
   activeSubTab: LogsSubTab;
@@ -72,6 +73,12 @@ export default function LogsManagementView({
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [providerFilter, setProviderFilter] = useState<string>('ALL');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+
+  useEffect(() => {
+    setPage(1);
+  }, [activeSubTab, search, levelFilter, statusFilter, providerFilter, pageSize]);
 
   // Inspector modal state
   const [inspectModalOpen, setInspectModalOpen] = useState(false);
@@ -186,6 +193,13 @@ export default function LogsManagementView({
     const matchesStatus = statusFilter === 'ALL' || aud.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
+
+  const paginatedSystemLogs = filteredSystemLogs.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedJobLogs = filteredJobLogs.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedSmsLogs = filteredSmsLogs.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedEmailLogs = filteredEmailLogs.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedWebhookLogs = filteredWebhookLogs.slice((page - 1) * pageSize, page * pageSize);
+  const paginatedAuditLogs = filteredAuditLogs.slice((page - 1) * pageSize, page * pageSize);
 
   const subNavItems: { id: LogsSubTab; label: string; count: number; icon: React.ReactNode }[] = [
     { id: 'system', label: 'System Logs', count: systemLogs.length, icon: <Terminal size={14} /> },
@@ -562,7 +576,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredSystemLogs.map((log) => {
+                  paginatedSystemLogs.map((log) => {
                     const isError = log.level === 'ERROR';
                     const isWarn = log.level === 'WARN';
                     const isInfo = log.level === 'INFO';
@@ -754,6 +768,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredSystemLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -790,7 +815,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredJobLogs.map((job) => {
+                  paginatedJobLogs.map((job) => {
                     const isCompleted = job.status === 'COMPLETED';
                     const isFailed = job.status === 'FAILED';
 
@@ -929,6 +954,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredJobLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -966,7 +1002,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredSmsLogs.map((sms) => {
+                  paginatedSmsLogs.map((sms) => {
                     const isDelivered = sms.status === 'DELIVERED';
                     const isFailed = sms.status === 'FAILED';
 
@@ -1110,6 +1146,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredSmsLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -1146,7 +1193,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredEmailLogs.map((eml) => {
+                  paginatedEmailLogs.map((eml) => {
                     const isOpened = eml.status === 'OPENED';
                     const isDelivered = eml.status === 'DELIVERED';
                     const isBounced = eml.status === 'BOUNCED';
@@ -1277,6 +1324,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredEmailLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -1314,7 +1372,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredWebhookLogs.map((wh) => {
+                  paginatedWebhookLogs.map((wh) => {
                     const isSuccess = wh.status === 'PROCESSED';
                     const isFailed = wh.status === 'FAILED';
 
@@ -1451,6 +1509,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredWebhookLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
@@ -1487,7 +1556,7 @@ export default function LogsManagementView({
                     </td>
                   </tr>
                 ) : (
-                  filteredAuditLogs.map((aud) => (
+                  paginatedAuditLogs.map((aud) => (
                     <tr
                       key={aud.id}
                       onClick={() =>
@@ -1601,6 +1670,17 @@ export default function LogsManagementView({
               </tbody>
             </table>
           </div>
+          <TablePagination
+            currentPage={page}
+            totalItems={filteredAuditLogs.length}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            isLoading={isLoading}
+          />
         </div>
       )}
 
